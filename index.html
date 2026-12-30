@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 魔方井字棋 | X 与 O 对决</title>
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #1e2536 0%, #0f131c 100%);
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+            user-select: none; -webkit-user-select: none;
+            touch-action: none;
+            color: #f8fafc;
+        }
+
+        /* 顶部栏（O方 / 支持面对面180°翻转） */
+        #top-bar {
+            position: fixed; top: 14px; left: 16px; right: 16px;
+            display: flex; justify-content: space-between; align-items: center;
+            z-index: 20; pointer-events: none;
+            transition: transform 0.35s ease;
+        }
+        #top-bar.flipped {
+            transform: rotate(180deg);
+        }
+
+        /* 底部栏（X方 & 主操作） */
+        #bottom-bar {
+            position: fixed; bottom: 16px; left: 16px; right: 16px;
+            display: flex; justify-content: space-between; align-items: center;
+            z-index: 20; pointer-events: none;
+            gap: 8px; flex-wrap: wrap;
+        }
+
+        .player-pill {
+            pointer-events: auto;
+            display: flex; align-items: center; gap: 10px;
+            padding: 9px 16px; border-radius: 28px;
+            background: rgba(24, 31, 46, 0.9);
+            border: 2px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+            transition: all 0.2s ease;
+        }
+        .player-pill.active {
+            border-color: #facc15;
+            box-shadow: 0 0 18px rgba(250, 204, 21, 0.38);
+            transform: scale(1.04);
+        }
+
+        .mark-icon {
+            font-size: 18px; font-weight: 900; width: 24px; height: 24px;
+            display: inline-flex; align-items: center; justify-content: center;
+            border-radius: 6px;
+        }
+        .mark-icon.x { background: #fee2e2; color: #dc2626; }
+        .mark-icon.o { background: #dbeafe; color: #1d4ed8; }
+
+        .player-label { font-size: 15px; font-weight: bold; letter-spacing: 1px; }
+        .sub-score { font-size: 12px; color: #94a3b8; }
+        .turn-tag {
+            font-size: 12px; padding: 2px 9px; border-radius: 12px;
+            background: #facc15; color: #1e1b08; font-weight: bold;
+            display: none;
+        }
+        .player-pill.active .turn-tag { display: inline-block; }
+
+        .btn-group {
+            pointer-events: auto;
+            display: flex; gap: 8px; flex-wrap: wrap;
+        }
+        button {
+            background: rgba(28, 36, 54, 0.92);
+            border: 1px solid rgba(203, 213, 225, 0.28);
+            color: #f1f5f9;
+            padding: 9px 14px; border-radius: 22px;
+            font-size: 13px; font-weight: bold;
+            cursor: pointer; transition: 0.15s;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+        }
+        button:active { transform: scale(0.94); }
+        button.active-btn {
+            background: #facc15; color: #1e1b08; border-color: #fef08a;
+        }
+
+        /* 规则切换栏 */
+        #rule-bar {
+            position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 6px; z-index: 18;
+            background: rgba(15, 20, 32, 0.85);
+            padding: 5px 8px; border-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            pointer-events: auto;
+            max-width: 96vw; overflow-x: auto;
+        }
+        #rule-bar button {
+            padding: 6px 12px; font-size: 12px; box-shadow: none; white-space: nowrap;
+        }
+
+        /* 简洁规则提示 */
+        #hint {
+            position: fixed; top: 118px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 20, 32, 0.82);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #cbd5e1; font-size: 12px; padding: 5px 14px; border-radius: 18px;
+            pointer-events: none; z-index: 15; white-space: nowrap;
+        }
+
+        /* 胜负结算弹窗 */
+        #win-modal {
+            position: fixed; inset: 0;
+            display: none; align-items: center; justify-content: center;
+            background: rgba(0, 0, 0, 0.45);
+            z-index: 40; pointer-events: auto;
+        }
+        #win-modal.show { display: flex; }
+        .win-card {
+            background: rgba(22, 28, 42, 0.96);
+            border: 2px solid #facc15;
+            border-radius: 20px;
+            padding: 26px 32px;
+            text-align: center;
+            box-shadow: 0 16px 48px rgba(0, 0, 0, 0.75);
+            min-width: 270px;
+        }
+        .win-card h2 {
+            margin: 0 0 8px 0; font-size: 26px; color: #fde047; letter-spacing: 2px;
+        }
+        .win-card p {
+            margin: 0 0 20px 0; font-size: 14px; color: #cbd5e1;
+        }
+        .win-actions {
+            display: flex; gap: 12px; justify-content: center;
+        }
+        .win-actions button.primary {
+            background: #facc15; color: #1e1b08; border-color: #fef08a;
+        }
+    </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="top-bar">
+        <div class="player-pill" id="pill-o">
+            <span class="mark-icon o">O</span>
+            <div>
+                <div class="player-label" id="o-name">O 方</div>
+                <div class="sub-score" id="o-sub"></div>
+            </div>
+            <span class="turn-tag">落子</span>
+        </div>
+        <div class="btn-group">
+            <button id="btn-ai" onclick="game.toggleAI()">👥 双人对战</button>
+            <button id="btn-first" style="display:none;" onclick="game.toggleFirstPlayer()">🎯 我先手</button>
+            <button id="btn-flip" onclick="game.toggleFlip()">🔄 面对面</button>
+            <button id="btn-sound" onclick="game.toggleSound()">🔊 音效</button>
+        </div>
+    </div>
+
+    <div id="rule-bar">
+        <button id="rule-cross5" class="active-btn" onclick="game.setRule('cross5')">跨面五连（连5格赢）</button>
+        <button id="rule-misere3" onclick="game.setRule('misere3')">反向三连（连3格输）</button>
+        <button id="rule-face3" onclick="game.setRule('face3')">九宫占面（占3面赢）</button>
+    </div>
+
+    <div id="hint">拖动空白处旋转魔方 · 点击正方形方块内部填入 X 或 O</div>
+
+    <div id="win-modal">
+        <div class="win-card">
+            <h2 id="win-title">X 方获胜！</h2>
+            <p id="win-sub">已完成连线</p>
+            <div class="win-actions">
+                <button onclick="game.hideModal()">查看魔方</button>
+                <button class="primary" onclick="game.reset()">再来一局</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="bottom-bar">
+        <div class="player-pill active" id="pill-x">
+            <span class="mark-icon x">X</span>
+            <div>
+                <div class="player-label" id="x-name">X 方（先手）</div>
+                <div class="sub-score" id="x-sub"></div>
+            </div>
+            <span class="turn-tag">落子</span>
+        </div>
+        <div class="btn-group">
+            <button onclick="game.undo()">↩️ 悔棋</button>
+            <button onclick="game.reset()">🔄 重新开始</button>
+        </div>
+    </div>
+
+<script>
+/* 1. 简洁清脆音效 */
+class TileAudio {
+    constructor() {
+        this.enabled = true;
+        this.ctx = null;
+    }
+    play(isO) {
+        if (!this.enabled) return;
+        if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+        }
+        if (!this.ctx) return;
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = isO ? 'sine' : 'triangle';
+        const f = isO ? 740 : 520;
+        osc.frequency.setValueAtTime(f, t);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.45, t + 0.06);
+        gain.gain.setValueAtTime(0.32, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+        osc.connect(gain).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.07);
+    }
+}
+
+/* 2. 54 格三维魔方表面网格与直线/斜线拓扑引擎 */
+const CubeTicTacToeEngine = (() => {
+    // 6 个面，每面 3x3 = 9 个正方形方块，共 54 个方块
+    // 每个方块由子立方体坐标 p=(x,y,z) ∈ {-1,0,1}^3 与外法线 n ∈ {(±1,0,0),(0,±1,0),(0,0,±1)} 唯一确定，满足 p·n = 1
+    const TILES = [];
+    const KEY_TO_IDX = new Map();
+
+    const FACES = [
+        { id: 'F', n: [0, 0, 1] },
+        { id: 'B', n: [0, 0, -1] },
+        { id: 'U', n: [0, 1, 0] },
+        { id: 'D', n: [0, -1, 0] },
+        { id: 'R', n: [1, 0, 0] },
+        { id: 'L', n: [-1, 0, 0] }
+    ];
+
+    FACES.forEach((f, faceIdx) => {
+        const [nx, ny, nz] = f.n;
+        for (let x = -1; x <= 1; x++) {
+            for (let y = -1; y <= 1; y++) {
+                for (let z = -1; z <= 1; z++) {
+                    if (x * nx + y * ny + z * nz === 1) {
+                        const idx = TILES.length;
+                        const tile = { idx, faceIdx, faceId: f.id, p: [x, y, z], n: [nx, ny, nz] };
+                        TILES.push(tile);
+                        KEY_TO_IDX.set(`${x},${y},${z}|${nx},${ny},${nz}`, idx);
+                    }
+                }
+            }
+        }
+    });
+
+    function getTileIdx(p, n) {
+        return KEY_TO_IDX.get(`${p[0]},${p[1]},${p[2]}|${n[0]},${n[1]},${n[2]}`);
+    }
+
+    // 1) 提取每个面内部的 8 条三连线（3横 + 3竖 + 2对角线），共 6 * 8 = 48 条
+    const FACE_LINES = FACES.map((_, fIdx) => {
+        const faceTiles = TILES.filter(t => t.faceIdx === fIdx);
+        const lines = [];
+        const seen = new Set();
+
+        for (const t0 of faceTiles) {
+            for (let dx = -1; dx <= 1; dx++) {
+                for (let dy = -1; dy <= 1; dy++) {
+                    for (let dz = -1; dz <= 1; dz++) {
+                        if (dx === 0 && dy === 0 && dz === 0) continue;
+                        if (dx * t0.n[0] + dy * t0.n[1] + dz * t0.n[2] !== 0) continue;
+                        const p1 = [t0.p[0] + dx, t0.p[1] + dy, t0.p[2] + dz];
+                        const p2 = [t0.p[0] + dx * 2, t0.p[1] + dy * 2, t0.p[2] + dz * 2];
+                        const idx1 = getTileIdx(p1, t0.n);
+                        const idx2 = getTileIdx(p2, t0.n);
+                        if (idx1 !== undefined && idx2 !== undefined) {
+                            const arr = [t0.idx, idx1, idx2];
+                            const key = arr.slice().sort((a, b) => a - b).join('-');
+                            if (!seen.has(key)) {
+                                seen.add(key);
+                                lines.push(arr);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return lines;
+    });
+
+    // 2) 提取所有 5 格连续直线与斜线（包含跨棱边连接相邻面的直线与45°斜线）
+    const CROSS5_LINES = [];
+    const CROSS5_SET = new Set();
+
+    function traceFiveTiles(startTile, v0) {
+        const path = [startTile.idx];
+        let p = startTile.p.slice();
+        let n = startTile.n.slice();
+        let v = v0.slice();
+
+        for (let step = 1; step < 5; step++) {
+            const nextP = [p[0] + v[0], p[1] + v[1], p[2] + v[2]];
+            const overAxes = [];
+            for (let a = 0; a < 3; a++) {
+                if (n[a] === 0 && Math.abs(nextP[a]) > 1) {
+                    overAxes.push(a);
+                }
+            }
+
+            if (overAxes.length === 0) {
+                // 仍在当前面上
+                const idx = getTileIdx(nextP, n);
+                if (idx === undefined) return;
+                path.push(idx);
+                p = nextP;
+            } else if (overAxes.length === 1) {
+                // 跨过一条棱边进入相邻面
+                const a = overAxes[0];
+                const sign = Math.sign(nextP[a]);
+                const newN = [0, 0, 0];
+                newN[a] = sign;
+
+                const foldedP = nextP.slice();
+                foldedP[a] = sign; // 落在相邻面的边缘列/行
+
+                // 折叠后的切向速度：原法线方向变为向内折叠 (-n)
+                const newV = [
+                    v[0] - sign * newN[0] - n[0],
+                    v[1] - sign * newN[1] - n[1],
+                    v[2] - sign * newN[2] - n[2]
+                ];
+
+                const idx = getTileIdx(foldedP, newN);
+                if (idx === undefined) return;
+                path.push(idx);
+                p = foldedP;
+                n = newN;
+                v = newV;
+            } else {
+                // 遇到三面交汇顶点奇点则停止
+                return;
+            }
+        }
+
+        if (new Set(path).size === 5) {
+            const key = path.slice().sort((a, b) => a - b).join('-');
+            if (!CROSS5_SET.has(key)) {
+                CROSS5_SET.add(key);
+                CROSS5_LINES.push(path);
+            }
+        }
+    }
+
+    for (const tile of TILES) {
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dz = -1; dz <= 1; dz++) {
+                    if (dx === 0 && dy === 0 && dz === 0) continue;
+                    if (dx * tile.n[0] + dy * tile.n[1] + dz * tile.n[2] !== 0) continue;
+                    traceFiveTiles(tile, [dx, dy, dz]);
+                }
+            }
+        }
+    }
+
+    function findLineOfPlayer(lines, board, player) {
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (line.every(idx => board[idx] === player)) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    // 评估九宫占面模式下的每个面归属（0未占领, 1被X占领, 2被O占领）
+    function getFaceOwners(board) {
+        const owners = new Array(6).fill(0);
+        const winLinesByFace = new Array(6).fill(null);
+        for (let f = 0; f < 6; f++) {
+            const l1 = findLineOfPlayer(FACE_LINES[f], board, 1);
+            if (l1) {
+                owners[f] = 1;
+                winLinesByFace[f] = l1;
+                continue;
+            }
+            const l2 = findLineOfPlayer(FACE_LINES[f], board, 2);
+            if (l2) {
+                owners[f] = 2;
+                winLinesByFace[f] = l2;
+            }
+        }
+        return { owners, winLinesByFace };
+    }
+
+    const TILE_CROSS5_LINES = Array.from({ length: 54 }, (_, idx) =>
+        CROSS5_LINES.filter(line => line.includes(idx))
+    );
+
+    return { TILES, FACE_LINES, CROSS5_LINES, TILE_CROSS5_LINES, findLineOfPlayer, getFaceOwners };
+})();
+
+/* 3. Three.js 3D 魔方井字棋渲染与交互 */
+class CubeTicTacToeGame {
+    constructor() {
+        this.sound = new TileAudio();
+        this.board = new Array(54).fill(0); // 0空, 1=X, 2=O
+        this.currentPlayer = 1; // 1=X先手, 2=O后手
+        this.rule = 'cross5'; // 'cross5' | 'misere3' | 'face3'
+        this.vsAI = false;
+        this.humanPlayer = 1; // 人机模式下玩家执棋：1=X先手, 2=O后手
+        this.history = [];
+        this.gameOver = false;
+        this.aiTimer = null;
+
+        this.scene = new THREE.Scene();
+        this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+        this.camera.position.set(6.4, 5.4, 7.6);
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.outputEncoding = THREE.sRGBEncoding;
+        document.body.appendChild(this.renderer.domElement);
+
+        this.scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+        const light1 = new THREE.DirectionalLight(0xffffff, 0.45);
+        light1.position.set(8, 12, 10);
+        this.scene.add(light1);
+        const light2 = new THREE.DirectionalLight(0xe2e8f0, 0.25);
+        light2.position.set(-8, -10, -8);
+        this.scene.add(light2);
+
+        this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.controls.dampingFactor = 0.08;
+        this.controls.enablePan = false;
+        this.controls.minDistance = 5.4;
+        this.controls.maxDistance = 14;
+
+        this.cubeGroup = new THREE.Group();
+        this.scene.add(this.cubeGroup);
+
+        this.tileMeshes = [];
+        this.markMeshes = new Array(54).fill(null);
+        this.lastBadge = null;
+
+        this.initMaterials();
+        this.buildCubeTiles();
+        this.bindEvents();
+        this.updateUI();
+
+        window.addEventListener('resize', () => {
+            this.camera.aspect = window.innerWidth / window.innerHeight;
+            this.camera.updateProjectionMatrix();
+            this.renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        this.animate();
+    }
+
+    initMaterials() {
+        // 温暖象牙白方块，类似经典井字棋格
+        this.matTileDefault = new THREE.MeshStandardMaterial({
+            color: 0xf6f1e3, roughness: 0.45, metalness: 0.04
+        });
+        this.matTileHighlight = new THREE.MeshStandardMaterial({
+            color: 0xfde047, roughness: 0.35, metalness: 0.08,
+            emissive: 0xca8a04, emissiveIntensity: 0.25
+        });
+        this.matTileCapturedX = new THREE.MeshStandardMaterial({
+            color: 0xfecaca, roughness: 0.42
+        });
+        this.matTileCapturedO = new THREE.MeshStandardMaterial({
+            color: 0xbfdbfe, roughness: 0.42
+        });
+
+        // X（深墨红/黑）与 O（钴蓝）立体符号材质
+        this.matMarkX = new THREE.MeshStandardMaterial({
+            color: 0xdc2626, roughness: 0.3, metalness: 0.1
+        });
+        this.matMarkO = new THREE.MeshStandardMaterial({
+            color: 0x1d4ed8, roughness: 0.3, metalness: 0.1
+        });
+    }
+
+    buildCubeTiles() {
+        // 深色内芯，衬托出 9 个正方形方块之间的清晰缝隙
+        const coreGeo = new THREE.BoxGeometry(2.96, 2.96, 2.96);
+        const coreMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+        this.cubeGroup.add(new THREE.Mesh(coreGeo, coreMat));
+
+        // 54 个独立的正方形面板块（每块 0.93 x 0.93，留出 0.07 缝隙）
+        const slabGeo = new THREE.BoxGeometry(0.93, 0.93, 0.08);
+        const zAxis = new THREE.Vector3(0, 0, 1);
+
+        CubeTicTacToeEngine.TILES.forEach(tile => {
+            const mesh = new THREE.Mesh(slabGeo, this.matTileDefault);
+            const normal = new THREE.Vector3(...tile.n);
+            const pos = new THREE.Vector3(...tile.p).addScaledVector(normal, 0.5);
+            mesh.position.copy(pos);
+            mesh.quaternion.setFromUnitVectors(zAxis, normal);
+            mesh.userData = { tileIdx: tile.idx };
+
+            this.cubeGroup.add(mesh);
+            this.tileMeshes.push(mesh);
+        });
+    }
+
+    createMarkMesh(player, tile) {
+        const group = new THREE.Group();
+        const normal = new THREE.Vector3(...tile.n);
+        const pos = new THREE.Vector3(...tile.p).addScaledVector(normal, 0.56);
+
+        if (player === 1) {
+            // 立体 X 符号
+            const barGeo = new THREE.BoxGeometry(0.68, 0.13, 0.06);
+            const b1 = new THREE.Mesh(barGeo, this.matMarkX);
+            b1.rotation.z = Math.PI / 4;
+            const b2 = new THREE.Mesh(barGeo, this.matMarkX);
+            b2.rotation.z = -Math.PI / 4;
+            group.add(b1, b2);
+        } else {
+            // 立体 O 符号
+            const ringGeo = new THREE.TorusGeometry(0.28, 0.062, 14, 32);
+            const ring = new THREE.Mesh(ringGeo, this.matMarkO);
+            group.add(ring);
+        }
+
+        group.position.copy(pos);
+        group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        return group;
+    }
+
+    updateLastMoveRing(tile) {
+        if (this.lastBadge) {
+            this.cubeGroup.remove(this.lastBadge);
+            this.lastBadge = null;
+        }
+        if (!tile) return;
+
+        // 在最新落子的方块内框加一圈细提示线
+        const frameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.84, 0.84, 0.02));
+        const frameMat = new THREE.LineBasicMaterial({ color: 0xeab308 });
+        const frame = new THREE.LineSegments(frameGeo, frameMat);
+
+        const normal = new THREE.Vector3(...tile.n);
+        frame.position.copy(new THREE.Vector3(...tile.p)).addScaledVector(normal, 0.55);
+        frame.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+
+        this.cubeGroup.add(frame);
+        this.lastBadge = frame;
+    }
+
+    bindEvents() {
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let downX = 0, downY = 0, isDrag = false;
+
+        const dom = this.renderer.domElement;
+        dom.addEventListener('pointerdown', (e) => {
+            downX = e.clientX;
+            downY = e.clientY;
+            isDrag = false;
+        });
+        dom.addEventListener('pointermove', (e) => {
+            if (Math.hypot(e.clientX - downX, e.clientY - downY) > 7) {
+                isDrag = true;
+            }
+        });
+        dom.addEventListener('pointerup', (e) => {
+            if (isDrag || this.gameOver) return;
+            if (this.vsAI && this.currentPlayer !== this.humanPlayer) return;
+
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, this.camera);
+
+            const hits = raycaster.intersectObjects(this.tileMeshes, false);
+            if (hits.length > 0) {
+                const tileIdx = hits[0].object.userData.tileIdx;
+                this.placeMark(tileIdx);
+            }
+        });
+    }
+
+    placeMark(tileIdx) {
+        if (this.gameOver || this.board[tileIdx] !== 0) return;
+
+        const tile = CubeTicTacToeEngine.TILES[tileIdx];
+        this.board[tileIdx] = this.currentPlayer;
+        this.history.push({ tileIdx, player: this.currentPlayer });
+
+        const mark = this.createMarkMesh(this.currentPlayer, tile);
+        this.cubeGroup.add(mark);
+        this.markMeshes[tileIdx] = mark;
+
+        this.updateLastMoveRing(tile);
+        this.sound.play(this.currentPlayer === 2);
+
+        if (this.evaluateBoardState()) return;
+
+        this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
+        this.updateUI();
+
+        if (this.vsAI && this.currentPlayer !== this.humanPlayer && !this.gameOver) {
+            clearTimeout(this.aiTimer);
+            this.aiTimer = setTimeout(() => this.performAIMove(), 260);
+        }
+    }
+
+    evaluateBoardState() {
+        const p = this.currentPlayer;
+        const pName = this.vsAI ? (p === this.humanPlayer ? '你' : 'AI') : (p === 1 ? 'X 方' : 'O 方');
+        const oppName = this.vsAI ? (p === this.humanPlayer ? 'AI' : '你') : (p === 1 ? 'O 方' : 'X 方');
+
+        if (this.rule === 'cross5') {
+            const winLine = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, p);
+            if (winLine) {
+                this.highlightTiles(winLine);
+                this.finishGame(`${pName}获胜！`, '直线或斜线已成功连成 5 格');
+                return true;
+            }
+        } else if (this.rule === 'misere3') {
+            // 反向三连：横、竖、斜谁先连成 3 格谁输！
+            for (let f = 0; f < 6; f++) {
+                const badLine = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[f], this.board, p);
+                if (badLine) {
+                    this.highlightTiles(badLine);
+                    this.finishGame(`${oppName}获胜！`, `${pName}先连成 3 格，触发“谁先连成谁输”！`);
+                    return true;
+                }
+            }
+        } else if (this.rule === 'face3') {
+            // 九宫占面：率先在 3 个面上连成三格者胜
+            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
+            this.refreshFaceColors(owners);
+            const xFaces = owners.filter(o => o === 1).length;
+            const oFaces = owners.filter(o => o === 2).length;
+            if (xFaces >= 3 || oFaces >= 3) {
+                const winP = xFaces >= 3 ? 1 : 2;
+                const winnerName = this.vsAI ? (winP === this.humanPlayer ? '你' : 'AI') : (winP === 1 ? 'X 方' : 'O 方');
+                this.finishGame(`${winnerName}获胜！`, `已率先占领 3 个九宫格面（当前 ${xFaces} : ${oFaces}）`);
+                return true;
+            }
+        }
+
+        if (this.history.length === 54) {
+            this.finishGame('平局！', '54 个方块全部填满');
+            return true;
+        }
+        return false;
+    }
+
+    refreshFaceColors(owners) {
+        CubeTicTacToeEngine.TILES.forEach(t => {
+            const owner = owners[t.faceIdx];
+            if (owner === 1) this.tileMeshes[t.idx].material = this.matTileCapturedX;
+            else if (owner === 2) this.tileMeshes[t.idx].material = this.matTileCapturedO;
+            else this.tileMeshes[t.idx].material = this.matTileDefault;
+        });
+    }
+
+    highlightTiles(indices) {
+        indices.forEach(idx => {
+            this.tileMeshes[idx].material = this.matTileHighlight;
+        });
+    }
+
+    finishGame(title, sub) {
+        this.gameOver = true;
+        document.getElementById('win-title').textContent = title;
+        document.getElementById('win-sub').textContent = sub;
+        document.getElementById('win-modal').classList.add('show');
+        this.updateUI();
+    }
+
+    // 评估跨面五连局势（识别活三、冲四与双线交叉威胁）
+    evaluateCross5Board(board, aiP, huP) {
+        let score = 0;
+        let aiOpen3 = 0;
+        let huOpen3 = 0;
+        const lines = CubeTicTacToeEngine.CROSS5_LINES;
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            let cAI = 0, cHU = 0;
+            for (let k = 0; k < 5; k++) {
+                const v = board[line[k]];
+                if (v === aiP) cAI++;
+                else if (v === huP) cHU++;
+            }
+            if (cAI > 0 && cHU > 0) continue;
+            if (cAI === 5) return 1000000;
+            if (cHU === 5) return -1000000;
+
+            const endsOpen = board[line[0]] === 0 && board[line[4]] === 0;
+            if (cAI === 4) {
+                score += 18000;
+                aiOpen3++;
+            } else if (cHU === 4) {
+                score -= 28000;
+                huOpen3++;
+            } else if (cAI === 3) {
+                score += endsOpen ? 3400 : 520;
+                if (endsOpen) aiOpen3++;
+            } else if (cHU === 3) {
+                score -= endsOpen ? 6200 : 900;
+                if (endsOpen) huOpen3++;
+            } else if (cAI === 2) {
+                score += endsOpen ? 140 : 60;
+            } else if (cHU === 2) {
+                score -= endsOpen ? 220 : 95;
+            } else if (cAI === 1) {
+                score += 10;
+            } else if (cHU === 1) {
+                score -= 14;
+            }
+        }
+
+        if (aiOpen3 >= 2) score += 14000;
+        if (huOpen3 >= 2) score -= 22000;
+        return score;
+    }
+
+    // 筛选最有价值的候选落子点（按攻防紧迫度 + 交叉连线度排序）
+    getCross5Candidates(board, aiP, huP, limit) {
+        const scored = [];
+        for (let idx = 0; idx < 54; idx++) {
+            if (board[idx] !== 0) continue;
+            const tLines = CubeTicTacToeEngine.TILE_CROSS5_LINES[idx];
+            let s = tLines.length * 14;
+            for (let i = 0; i < tLines.length; i++) {
+                const line = tLines[i];
+                let cAI = 0, cHU = 0;
+                for (let k = 0; k < 5; k++) {
+                    const v = board[line[k]];
+                    if (v === aiP) cAI++;
+                    else if (v === huP) cHU++;
+                }
+                if (cAI > 0 && cHU > 0) continue;
+                if (cAI === 4) s += 60000;
+                else if (cHU === 4) s += 55000;
+                else if (cAI === 3) s += 4500;
+                else if (cHU === 3) s += 5200;
+                else if (cAI === 2) s += 380;
+                else if (cHU === 2) s += 420;
+            }
+            scored.push({ idx, s });
+        }
+        scored.sort((a, b) => b.s - a.s);
+        return scored.slice(0, limit).map(item => item.idx);
+    }
+
+    // 3层 Alpha-Beta 极小化极大博弈搜索
+    alphaBetaCross5(board, depth, alpha, beta, isMax, aiP, huP) {
+        const evalScore = this.evaluateCross5Board(board, aiP, huP);
+        if (Math.abs(evalScore) >= 900000 || depth === 0) {
+            return evalScore > 0 ? evalScore - (3 - depth) * 20 : evalScore + (3 - depth) * 20;
+        }
+        const cands = this.getCross5Candidates(board, aiP, huP, depth >= 2 ? 12 : 9);
+        if (cands.length === 0) return 0;
+
+        if (isMax) {
+            let best = -Infinity;
+            for (let i = 0; i < cands.length; i++) {
+                const idx = cands[i];
+                board[idx] = aiP;
+                const val = this.alphaBetaCross5(board, depth - 1, alpha, beta, false, aiP, huP);
+                board[idx] = 0;
+                if (val > best) best = val;
+                if (best > alpha) alpha = best;
+                if (beta <= alpha) break;
+            }
+            return best;
+        } else {
+            let best = Infinity;
+            for (let i = 0; i < cands.length; i++) {
+                const idx = cands[i];
+                board[idx] = huP;
+                const val = this.alphaBetaCross5(board, depth - 1, alpha, beta, true, aiP, huP);
+                board[idx] = 0;
+                if (val < best) best = val;
+                if (best < beta) beta = best;
+                if (beta <= alpha) break;
+            }
+            return best;
+        }
+    }
+
+    // 智能 AI（支持三种规则与先后手）
+    performAIMove() {
+        const aiP = this.humanPlayer === 1 ? 2 : 1;
+        const huP = this.humanPlayer;
+        if (this.gameOver || this.currentPlayer !== aiP) return;
+
+        const empty = [];
+        for (let i = 0; i < 54; i++) if (this.board[i] === 0) empty.push(i);
+        if (empty.length === 0) return;
+
+        let chosen = empty[0];
+
+        if (this.rule === 'cross5') {
+            // 开局第一手随机抢占高连线度面心
+            if (this.history.length === 0) {
+                const centers = [4, 13, 22, 31, 40, 49];
+                chosen = centers[Math.floor(Math.random() * centers.length)];
+                this.placeMark(chosen);
+                return;
+            }
+
+            // 1. 绝杀检查：自己能否一步连5
+            for (const idx of empty) {
+                this.board[idx] = aiP;
+                const win = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, aiP);
+                this.board[idx] = 0;
+                if (win) { this.placeMark(idx); return; }
+            }
+            // 2. 急防检查：对手下一步是否直接连5
+            for (const idx of empty) {
+                this.board[idx] = huP;
+                const threat = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, huP);
+                this.board[idx] = 0;
+                if (threat) { this.placeMark(idx); return; }
+            }
+
+            // 3. 3层 Alpha-Beta 深度推演
+            const candidates = this.getCross5Candidates(this.board, aiP, huP, 14);
+            let bestVal = -Infinity;
+            chosen = candidates[0];
+            for (let i = 0; i < candidates.length; i++) {
+                const idx = candidates[i];
+                this.board[idx] = aiP;
+                const val = this.alphaBetaCross5(this.board, 2, -Infinity, Infinity, false, aiP, huP);
+                this.board[idx] = 0;
+                if (val > bestVal) {
+                    bestVal = val;
+                    chosen = idx;
+                }
+            }
+        } else if (this.rule === 'misere3') {
+            const safeMoves = empty.filter(idx => {
+                this.board[idx] = aiP;
+                const fIdx = CubeTicTacToeEngine.TILES[idx].faceIdx;
+                const bad = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[fIdx], this.board, aiP);
+                this.board[idx] = 0;
+                return !bad;
+            });
+            if (safeMoves.length > 0) {
+                let minPlayerSafe = 999;
+                for (const idx of safeMoves) {
+                    this.board[idx] = aiP;
+                    let playerSafe = 0;
+                    for (const pIdx of empty) {
+                        if (pIdx === idx) continue;
+                        this.board[pIdx] = huP;
+                        const fIdx = CubeTicTacToeEngine.TILES[pIdx].faceIdx;
+                        const pBad = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[fIdx], this.board, huP);
+                        this.board[pIdx] = 0;
+                        if (!pBad) playerSafe++;
+                    }
+                    this.board[idx] = 0;
+                    if (playerSafe < minPlayerSafe) {
+                        minPlayerSafe = playerSafe;
+                        chosen = idx;
+                    }
+                }
+            }
+        } else if (this.rule === 'face3') {
+            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
+            let bestScore = -1;
+            for (const idx of empty) {
+                const fIdx = CubeTicTacToeEngine.TILES[idx].faceIdx;
+                if (owners[fIdx] !== 0) continue;
+                let score = 1;
+                for (const line of CubeTicTacToeEngine.FACE_LINES[fIdx]) {
+                    if (!line.includes(idx)) continue;
+                    let cAI = 0, cHU = 0;
+                    for (const cell of line) {
+                        if (this.board[cell] === aiP) cAI++;
+                        else if (this.board[cell] === huP) cHU++;
+                    }
+                    if (cAI === 2) score += 100;
+                    if (cHU === 2) score += 85;
+                    if (cAI === 1 && cHU === 0) score += 12;
+                }
+                if (score > bestScore) { bestScore = score; chosen = idx; }
+            }
+        }
+
+        this.placeMark(chosen);
+    }
+
+    setRule(ruleName) {
+        this.rule = ruleName;
+        ['cross5', 'misere3', 'face3'].forEach(r => {
+            document.getElementById(`rule-${r}`).classList.toggle('active-btn', r === ruleName);
+        });
+        const hints = {
+            cross5: '拖动旋转魔方 · 点击方块填入 X/O · 直线或斜线（含跨邻面）连成 5 格赢',
+            misere3: '致敬挑战：单面横、竖、斜，谁先被迫连成 3 格谁就上当判负！',
+            face3: '九宫占面：单面连成 3 格即占领该面，率先占领 3 个面者获胜'
+        };
+        document.getElementById('hint').textContent = hints[ruleName];
+        this.reset();
+    }
+
+    syncPlayerLabels() {
+        if (!this.vsAI) {
+            document.getElementById('x-name').textContent = 'X 方（先手）';
+            document.getElementById('o-name').textContent = 'O 方';
+        } else if (this.humanPlayer === 1) {
+            document.getElementById('x-name').textContent = '你（X 先手）';
+            document.getElementById('o-name').textContent = 'AI（O 后手）';
+        } else {
+            document.getElementById('x-name').textContent = 'AI（X 先手）';
+            document.getElementById('o-name').textContent = '你（O 后手）';
+        }
+    }
+
+    toggleAI() {
+        this.vsAI = !this.vsAI;
+        const btn = document.getElementById('btn-ai');
+        const firstBtn = document.getElementById('btn-first');
+        btn.textContent = this.vsAI ? '🤖 人机对决' : '👥 双人对战';
+        btn.classList.toggle('active-btn', this.vsAI);
+        firstBtn.style.display = this.vsAI ? 'inline-block' : 'none';
+        this.syncPlayerLabels();
+        this.reset();
+    }
+
+    toggleFirstPlayer() {
+        this.humanPlayer = this.humanPlayer === 1 ? 2 : 1;
+        const firstBtn = document.getElementById('btn-first');
+        firstBtn.textContent = this.humanPlayer === 1 ? '🎯 我先手' : '🤖 AI先手';
+        firstBtn.classList.toggle('active-btn', this.humanPlayer === 2);
+        this.syncPlayerLabels();
+        this.reset();
+    }
+
+    undo() {
+        clearTimeout(this.aiTimer);
+        if (this.history.length === 0) return;
+        this.hideModal();
+        this.gameOver = false;
+
+        const steps = (this.vsAI && this.history.length >= 2 && this.currentPlayer === this.humanPlayer) ? 2 : 1;
+        for (let s = 0; s < steps && this.history.length > 0; s++) {
+            const last = this.history.pop();
+            this.board[last.tileIdx] = 0;
+            if (this.markMeshes[last.tileIdx]) {
+                this.cubeGroup.remove(this.markMeshes[last.tileIdx]);
+                this.markMeshes[last.tileIdx] = null;
+            }
+            this.currentPlayer = last.player;
+        }
+
+        if (this.rule === 'face3') {
+            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
+            this.refreshFaceColors(owners);
+        } else {
+            this.tileMeshes.forEach(m => { m.material = this.matTileDefault; });
+        }
+
+        const prevTile = this.history.length > 0
+            ? CubeTicTacToeEngine.TILES[this.history[this.history.length - 1].tileIdx]
+            : null;
+        this.updateLastMoveRing(prevTile);
+        this.updateUI();
+    }
+
+    reset() {
+        clearTimeout(this.aiTimer);
+        this.hideModal();
+        this.board.fill(0);
+        this.history = [];
+        this.gameOver = false;
+        this.currentPlayer = 1;
+
+        for (let i = 0; i < 54; i++) {
+            if (this.markMeshes[i]) {
+                this.cubeGroup.remove(this.markMeshes[i]);
+                this.markMeshes[i] = null;
+            }
+            this.tileMeshes[i].material = this.matTileDefault;
+        }
+        this.updateLastMoveRing(null);
+        this.updateUI();
+        if (this.vsAI && this.humanPlayer === 2) {
+            this.aiTimer = setTimeout(() => this.performAIMove(), 300);
+        }
+    }
+
+    updateUI() {
+        document.getElementById('pill-x').classList.toggle('active', !this.gameOver && this.currentPlayer === 1);
+        document.getElementById('pill-o').classList.toggle('active', !this.gameOver && this.currentPlayer === 2);
+
+        if (this.rule === 'face3') {
+            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
+            const xFaces = owners.filter(o => o === 1).length;
+            const oFaces = owners.filter(o => o === 2).length;
+            document.getElementById('x-sub').textContent = `已占 ${xFaces} / 3 面`;
+            document.getElementById('o-sub').textContent = `已占 ${oFaces} / 3 面`;
+        } else {
+            document.getElementById('x-sub').textContent = '';
+            document.getElementById('o-sub').textContent = '';
+        }
+    }
+
+    toggleFlip() {
+        const bar = document.getElementById('top-bar');
+        const flipped = bar.classList.toggle('flipped');
+        document.getElementById('btn-flip').classList.toggle('active-btn', flipped);
+    }
+
+    toggleSound() {
+        this.sound.enabled = !this.sound.enabled;
+        document.getElementById('btn-sound').textContent = this.sound.enabled ? '🔊 音效' : '🔇 静音';
+    }
+
+    hideModal() {
+        document.getElementById('win-modal').classList.remove('show');
+    }
+
+    animate() {
+        requestAnimationFrame(() => this.animate());
+        this.controls.update();
+        this.renderer.render(this.scene, this.camera);
+    }
+}
+
+const game = new CubeTicTacToeGame();
+</script>
+</body>
+</html>
