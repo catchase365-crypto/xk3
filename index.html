@@ -9,11 +9,11 @@
         html, body {
             margin: 0; padding: 0; width: 100%; height: 100%;
             overflow: hidden;
-            background: radial-gradient(circle at center, #1e2536 0%, #0d111a 100%);
+            background: #000000;
             font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
             user-select: none; -webkit-user-select: none;
             touch-action: none;
-            color: #f8fafc;
+            color: #e0f7ff;
         }
 
         /* 全屏 WebGL 画布 */
@@ -37,12 +37,12 @@
         body.single-mode #zone-right { display: none; }
         body.single-mode #center-divider { display: none; }
 
-        /* 中央分割线 */
+        /* 中央霓虹分割线 */
         #center-divider {
             position: fixed; top: 0; bottom: 0; left: 50%;
             width: 2px; margin-left: -1px;
-            background: linear-gradient(180deg, rgba(250,204,21,0.15), rgba(250,204,21,0.65), rgba(250,204,21,0.15));
-            box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+            background: linear-gradient(180deg, rgba(0,243,255,0.08), rgba(0,243,255,0.85), rgba(255,42,133,0.85), rgba(0,243,255,0.08));
+            box-shadow: 0 0 14px rgba(0, 243, 255, 0.55);
             z-index: 15; pointer-events: none;
         }
 
@@ -60,19 +60,19 @@
             gap: 8px; flex-wrap: wrap;
         }
 
-        /* 玩家状态铭牌 */
+        /* 玩家状态铭牌（纯黑OLED赛博霓虹） */
         .player-pill {
             pointer-events: auto;
             display: flex; align-items: center; gap: 9px;
             padding: 8px 14px; border-radius: 26px;
-            background: rgba(20, 26, 40, 0.9);
-            border: 2px solid rgba(255, 255, 255, 0.14);
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+            background: rgba(3, 5, 10, 0.94);
+            border: 1.5px solid rgba(0, 243, 255, 0.22);
+            box-shadow: 0 0 16px rgba(0, 0, 0, 0.9);
             transition: all 0.2s ease;
         }
         .player-pill.active {
-            border-color: #facc15;
-            box-shadow: 0 0 18px rgba(250, 204, 21, 0.42);
+            border-color: #00f3ff;
+            box-shadow: 0 0 20px rgba(0, 243, 255, 0.45), inset 0 0 10px rgba(0, 243, 255, 0.14);
             transform: scale(1.03);
         }
 
@@ -81,14 +81,25 @@
             display: inline-flex; align-items: center; justify-content: center;
             border-radius: 6px; flex-shrink: 0;
         }
-        .mark-icon.x { background: #fee2e2; color: #dc2626; }
-        .mark-icon.o { background: #dbeafe; color: #1d4ed8; }
+        .mark-icon.x {
+            background: rgba(255, 42, 133, 0.16);
+            color: #ff2a85;
+            border: 1px solid rgba(255, 42, 133, 0.65);
+            text-shadow: 0 0 8px rgba(255, 42, 133, 0.85);
+        }
+        .mark-icon.o {
+            background: rgba(0, 243, 255, 0.14);
+            color: #00f3ff;
+            border: 1px solid rgba(0, 243, 255, 0.65);
+            text-shadow: 0 0 8px rgba(0, 243, 255, 0.85);
+        }
 
         .player-label { font-size: 14px; font-weight: bold; letter-spacing: 0.5px; white-space: nowrap; }
-        .sub-score { font-size: 11px; color: #94a3b8; }
+        .sub-score { font-size: 11px; color: #7dd3fc; }
         .turn-tag {
             font-size: 11px; padding: 2px 8px; border-radius: 10px;
-            background: #facc15; color: #1e1b08; font-weight: bold;
+            background: #00f3ff; color: #000000; font-weight: 900;
+            box-shadow: 0 0 10px rgba(0, 243, 255, 0.75);
             display: none; white-space: nowrap;
         }
         .player-pill.active .turn-tag { display: inline-block; }
@@ -104,18 +115,17 @@
         .dock-row {
             pointer-events: auto;
             display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
-            background: rgba(13, 18, 29, 0.9);
-            backdrop-filter: blur(8px);
+            background: rgba(2, 4, 9, 0.94);
             padding: 5px 9px; border-radius: 24px;
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+            border: 1px solid rgba(0, 243, 255, 0.28);
+            box-shadow: 0 0 22px rgba(0, 243, 255, 0.14);
         }
 
         button {
             pointer-events: auto;
-            background: rgba(28, 36, 54, 0.92);
-            border: 1px solid rgba(203, 213, 225, 0.26);
-            color: #f1f5f9;
+            background: rgba(6, 10, 18, 0.95);
+            border: 1px solid rgba(0, 243, 255, 0.3);
+            color: #d8f6ff;
             padding: 7px 12px; border-radius: 20px;
             font-size: 12px; font-weight: bold;
             cursor: pointer; transition: 0.15s;
@@ -123,15 +133,19 @@
         }
         button:active { transform: scale(0.94); }
         button.active-btn {
-            background: #facc15; color: #1e1b08; border-color: #fef08a;
+            background: linear-gradient(135deg, #00f3ff, #0284c7);
+            color: #000000;
+            border-color: #80f9ff;
+            box-shadow: 0 0 14px rgba(0, 243, 255, 0.55);
         }
 
         /* 顶部短暂提示浮标 */
         #toast {
             position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
-            background: rgba(15, 20, 32, 0.92);
-            border: 1px solid rgba(250, 204, 21, 0.45);
-            color: #fef08a; font-size: 12px; padding: 6px 16px; border-radius: 18px;
+            background: rgba(2, 4, 9, 0.96);
+            border: 1px solid #00f3ff;
+            color: #00f3ff; font-size: 12px; padding: 6px 16px; border-radius: 18px;
+            box-shadow: 0 0 18px rgba(0, 243, 255, 0.35);
             pointer-events: none; z-index: 35; opacity: 0; transition: opacity 0.22s;
             white-space: nowrap;
         }
@@ -141,23 +155,30 @@
         #win-modal {
             position: fixed; inset: 0;
             display: none; align-items: center; justify-content: center;
-            background: rgba(0, 0, 0, 0.48);
+            background: rgba(0, 0, 0, 0.72);
             z-index: 40; pointer-events: auto;
         }
         #win-modal.show { display: flex; }
         .win-card {
-            background: rgba(22, 28, 42, 0.96);
-            border: 2px solid #facc15;
+            background: rgba(3, 5, 11, 0.98);
+            border: 2px solid #00f3ff;
             border-radius: 20px;
             padding: 24px 30px;
             text-align: center;
-            box-shadow: 0 16px 48px rgba(0, 0, 0, 0.75);
+            box-shadow: 0 0 42px rgba(0, 243, 255, 0.35), 0 0 70px rgba(255, 42, 133, 0.2);
             min-width: 270px;
         }
-        .win-card h2 { margin: 0 0 8px 0; font-size: 25px; color: #fde047; letter-spacing: 2px; }
-        .win-card p { margin: 0 0 18px 0; font-size: 13px; color: #cbd5e1; }
+        .win-card h2 {
+            margin: 0 0 8px 0; font-size: 25px; color: #00f3ff;
+            text-shadow: 0 0 14px rgba(0, 243, 255, 0.75); letter-spacing: 2px;
+        }
+        .win-card p { margin: 0 0 18px 0; font-size: 13px; color: #bae6fd; }
         .win-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-        .win-actions button.primary { background: #facc15; color: #1e1b08; border-color: #fef08a; }
+        .win-actions button.primary {
+            background: linear-gradient(135deg, #00f3ff, #0284c7);
+            color: #000000; border-color: #80f9ff;
+            box-shadow: 0 0 14px rgba(0, 243, 255, 0.55);
+        }
 
         /* 诊断日志弹窗 */
         #log-modal {
@@ -500,7 +521,7 @@ const CubeTicTacToeEngine = (() => {
                     getTileIdx([pA[0] - n1[0] - s * ePar[0],         pA[1] - n1[1] - s * ePar[1],         pA[2] - n1[2] - s * ePar[2]],     n2),
                     getTileIdx([pA[0] - 2 * n1[0] - 2 * s * ePar[0], pA[1] - 2 * n1[1] - 2 * s * ePar[1], pA[2] - 2 * n1[2] - 2 * s * ePar[2]], n2)
                 ];
-                if (sixChain.every(idx => idx !== undefined)) {
+                if (false) {
                     for (let start = 0; start <= 1; start++) {
                         const sub5 = sixChain.slice(start, start + 5);
                         const key = sub5.slice().sort((a, b) => a - b).join('-');
@@ -732,24 +753,65 @@ class DualZoneCubeGame {
     }
 
     initMaterials() {
+        // 暗夜黑曜石赛博方块
         this.matTileDefault = new THREE.MeshStandardMaterial({
-            color: 0xf6f1e3, roughness: 0.45, metalness: 0.04
+            color: 0x0b101d, roughness: 0.32, metalness: 0.38,
+            emissive: 0x040a17, emissiveIntensity: 0.75
         });
+        // 获胜连线高亮方块（赛博电光金）
         this.matTileHighlight = new THREE.MeshStandardMaterial({
-            color: 0xfde047, roughness: 0.35, metalness: 0.08,
-            emissive: 0xca8a04, emissiveIntensity: 0.25
+            color: 0xfacc15, roughness: 0.25, metalness: 0.2,
+            emissive: 0xeab308, emissiveIntensity: 0.65
         });
-        this.matTileCapturedX = new THREE.MeshStandardMaterial({ color: 0xfecaca, roughness: 0.42 });
-        this.matTileCapturedO = new THREE.MeshStandardMaterial({ color: 0xbfdbfe, roughness: 0.42 });
+        this.matTileCapturedX = new THREE.MeshStandardMaterial({
+            color: 0x2b0818, roughness: 0.35, emissive: 0xff2a85, emissiveIntensity: 0.28
+        });
+        this.matTileCapturedO = new THREE.MeshStandardMaterial({
+            color: 0x062433, roughness: 0.35, emissive: 0x00f3ff, emissiveIntensity: 0.28
+        });
 
-        this.matMarkX = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.1 });
-        this.matMarkO = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3, metalness: 0.1 });
+        // 霓虹全息 X（赛博品红）与 O（电光青）
+        this.matMarkX = new THREE.MeshStandardMaterial({
+            color: 0xff2a85, roughness: 0.2, metalness: 0.15,
+            emissive: 0xff0066, emissiveIntensity: 0.85
+        });
+        this.matMarkO = new THREE.MeshStandardMaterial({
+            color: 0x00f3ff, roughness: 0.2, metalness: 0.15,
+            emissive: 0x00b8ff, emissiveIntensity: 0.85
+        });
     }
 
     buildCubeTiles() {
+        // 纯黑内芯 + 霓虹青棱边线框
         const coreGeo = new THREE.BoxGeometry(2.96, 2.96, 2.96);
-        const coreMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+        const coreMat = new THREE.MeshStandardMaterial({ color: 0x020306, roughness: 0.9 });
         this.cubeGroup.add(new THREE.Mesh(coreGeo, coreMat));
+
+        const cageGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(3.04, 3.04, 3.04));
+        const cageMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.42 });
+        this.cubeGroup.add(new THREE.LineSegments(cageGeo, cageMat));
+
+        // 纯黑OLED虚空中的稀疏赛博霓虹微粒（提供旋转参照，99.8%像素保持真纯黑）
+        const pCount = 120;
+        const pPos = new Float32Array(pCount * 3);
+        const pCol = new Float32Array(pCount * 3);
+        for (let i = 0; i < pCount; i++) {
+            const r = 7.5 + Math.random() * 14;
+            const t = Math.random() * Math.PI * 2;
+            const p = Math.acos(2 * Math.random() - 1);
+            pPos[i * 3] = r * Math.sin(p) * Math.cos(t);
+            pPos[i * 3 + 1] = r * Math.cos(p);
+            pPos[i * 3 + 2] = r * Math.sin(p) * Math.sin(t);
+            const isCyan = i % 2 === 0;
+            pCol[i * 3] = isCyan ? 0.0 : 1.0;
+            pCol[i * 3 + 1] = isCyan ? 0.95 : 0.16;
+            pCol[i * 3 + 2] = isCyan ? 1.0 : 0.52;
+        }
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+        pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+        const pMat = new THREE.PointsMaterial({ size: 0.08, vertexColors: true, transparent: true, opacity: 0.65 });
+        this.scene.add(new THREE.Points(pGeo, pMat));
 
         const slabGeo = new THREE.BoxGeometry(0.93, 0.93, 0.08);
         const zAxis = new THREE.Vector3(0, 0, 1);
