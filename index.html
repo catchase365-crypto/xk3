@@ -3,116 +3,145 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>3D 魔方井字棋 | X 与 O 对决</title>
+    <title>3D 魔方井字棋 | 左右双区独立视角版</title>
     <style>
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         html, body {
             margin: 0; padding: 0; width: 100%; height: 100%;
             overflow: hidden;
-            background: radial-gradient(circle at center, #1e2536 0%, #0f131c 100%);
+            background: radial-gradient(circle at center, #1e2536 0%, #0d111a 100%);
             font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
             user-select: none; -webkit-user-select: none;
             touch-action: none;
             color: #f8fafc;
         }
 
-        /* 顶部栏（O方 / 支持面对面180°翻转） */
-        #top-bar {
-            position: fixed; top: 14px; left: 16px; right: 16px;
-            display: flex; justify-content: space-between; align-items: center;
-            z-index: 20; pointer-events: none;
-            transition: transform 0.35s ease;
-        }
-        #top-bar.flipped {
-            transform: rotate(180deg);
+        /* 全屏 WebGL 画布 */
+        #gl-canvas {
+            position: fixed; inset: 0; width: 100%; height: 100%;
+            display: block; z-index: 1;
         }
 
-        /* 底部栏（X方 & 主操作） */
-        #bottom-bar {
-            position: fixed; bottom: 16px; left: 16px; right: 16px;
+        /* 左右独立触控与 HUD 分区 */
+        .touch-zone {
+            position: fixed; top: 0; bottom: 0;
+            z-index: 10;
+            touch-action: none;
+            overflow: hidden;
+        }
+        #zone-left { left: 0; width: 50%; }
+        #zone-right { left: 50%; width: 50%; }
+
+        /* 单区共享模式 */
+        body.single-mode #zone-left { left: 0; width: 100%; }
+        body.single-mode #zone-right { display: none; }
+        body.single-mode #center-divider { display: none; }
+
+        /* 中央分割线 */
+        #center-divider {
+            position: fixed; top: 0; bottom: 0; left: 50%;
+            width: 2px; margin-left: -1px;
+            background: linear-gradient(180deg, rgba(250,204,21,0.15), rgba(250,204,21,0.65), rgba(250,204,21,0.15));
+            box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+            z-index: 15; pointer-events: none;
+        }
+
+        /* 每个分区内部可独立旋转 0/90/180/270 度的 HUD 容器 */
+        .zone-hud {
+            position: absolute; top: 50%; left: 50%;
+            display: flex; flex-direction: column; justify-content: space-between;
+            padding: 14px 16px;
+            pointer-events: none;
+            transition: transform 0.3s ease;
+        }
+
+        .zone-top-row, .zone-bottom-row {
             display: flex; justify-content: space-between; align-items: center;
-            z-index: 20; pointer-events: none;
             gap: 8px; flex-wrap: wrap;
         }
 
+        /* 玩家状态铭牌 */
         .player-pill {
             pointer-events: auto;
-            display: flex; align-items: center; gap: 10px;
-            padding: 9px 16px; border-radius: 28px;
-            background: rgba(24, 31, 46, 0.9);
+            display: flex; align-items: center; gap: 9px;
+            padding: 8px 14px; border-radius: 26px;
+            background: rgba(20, 26, 40, 0.9);
             border: 2px solid rgba(255, 255, 255, 0.14);
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
             transition: all 0.2s ease;
         }
         .player-pill.active {
             border-color: #facc15;
-            box-shadow: 0 0 18px rgba(250, 204, 21, 0.38);
-            transform: scale(1.04);
+            box-shadow: 0 0 18px rgba(250, 204, 21, 0.42);
+            transform: scale(1.03);
         }
 
         .mark-icon {
-            font-size: 18px; font-weight: 900; width: 24px; height: 24px;
+            font-size: 17px; font-weight: 900; width: 24px; height: 24px;
             display: inline-flex; align-items: center; justify-content: center;
-            border-radius: 6px;
+            border-radius: 6px; flex-shrink: 0;
         }
         .mark-icon.x { background: #fee2e2; color: #dc2626; }
         .mark-icon.o { background: #dbeafe; color: #1d4ed8; }
 
-        .player-label { font-size: 15px; font-weight: bold; letter-spacing: 1px; }
-        .sub-score { font-size: 12px; color: #94a3b8; }
+        .player-label { font-size: 14px; font-weight: bold; letter-spacing: 0.5px; white-space: nowrap; }
+        .sub-score { font-size: 11px; color: #94a3b8; }
         .turn-tag {
-            font-size: 12px; padding: 2px 9px; border-radius: 12px;
+            font-size: 11px; padding: 2px 8px; border-radius: 10px;
             background: #facc15; color: #1e1b08; font-weight: bold;
-            display: none;
+            display: none; white-space: nowrap;
         }
         .player-pill.active .turn-tag { display: inline-block; }
 
-        .btn-group {
-            pointer-events: auto;
-            display: flex; gap: 8px; flex-wrap: wrap;
+        /* 顶部全局控制台（悬浮在顶部中央） */
+        #global-dock {
+            position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+            z-index: 30;
+            display: flex; flex-direction: column; align-items: center; gap: 6px;
+            pointer-events: none;
+            max-width: 96vw;
         }
+        .dock-row {
+            pointer-events: auto;
+            display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+            background: rgba(13, 18, 29, 0.9);
+            backdrop-filter: blur(8px);
+            padding: 5px 9px; border-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+        }
+
         button {
+            pointer-events: auto;
             background: rgba(28, 36, 54, 0.92);
-            border: 1px solid rgba(203, 213, 225, 0.28);
+            border: 1px solid rgba(203, 213, 225, 0.26);
             color: #f1f5f9;
-            padding: 9px 14px; border-radius: 22px;
-            font-size: 13px; font-weight: bold;
+            padding: 7px 12px; border-radius: 20px;
+            font-size: 12px; font-weight: bold;
             cursor: pointer; transition: 0.15s;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+            white-space: nowrap;
         }
         button:active { transform: scale(0.94); }
         button.active-btn {
             background: #facc15; color: #1e1b08; border-color: #fef08a;
         }
 
-        /* 规则切换栏 */
-        #rule-bar {
-            position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
-            display: flex; gap: 6px; z-index: 18;
-            background: rgba(15, 20, 32, 0.85);
-            padding: 5px 8px; border-radius: 24px;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            pointer-events: auto;
-            max-width: 96vw; overflow-x: auto;
+        /* 顶部短暂提示浮标 */
+        #toast {
+            position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 20, 32, 0.92);
+            border: 1px solid rgba(250, 204, 21, 0.45);
+            color: #fef08a; font-size: 12px; padding: 6px 16px; border-radius: 18px;
+            pointer-events: none; z-index: 35; opacity: 0; transition: opacity 0.22s;
+            white-space: nowrap;
         }
-        #rule-bar button {
-            padding: 6px 12px; font-size: 12px; box-shadow: none; white-space: nowrap;
-        }
-
-        /* 简洁规则提示 */
-        #hint {
-            position: fixed; top: 118px; left: 50%; transform: translateX(-50%);
-            background: rgba(15, 20, 32, 0.82);
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            color: #cbd5e1; font-size: 12px; padding: 5px 14px; border-radius: 18px;
-            pointer-events: none; z-index: 15; white-space: nowrap;
-        }
+        #toast.show { opacity: 1; }
 
         /* 胜负结算弹窗 */
         #win-modal {
             position: fixed; inset: 0;
             display: none; align-items: center; justify-content: center;
-            background: rgba(0, 0, 0, 0.45);
+            background: rgba(0, 0, 0, 0.48);
             z-index: 40; pointer-events: auto;
         }
         #win-modal.show { display: flex; }
@@ -120,78 +149,155 @@
             background: rgba(22, 28, 42, 0.96);
             border: 2px solid #facc15;
             border-radius: 20px;
-            padding: 26px 32px;
+            padding: 24px 30px;
             text-align: center;
             box-shadow: 0 16px 48px rgba(0, 0, 0, 0.75);
             min-width: 270px;
         }
-        .win-card h2 {
-            margin: 0 0 8px 0; font-size: 26px; color: #fde047; letter-spacing: 2px;
+        .win-card h2 { margin: 0 0 8px 0; font-size: 25px; color: #fde047; letter-spacing: 2px; }
+        .win-card p { margin: 0 0 18px 0; font-size: 13px; color: #cbd5e1; }
+        .win-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+        .win-actions button.primary { background: #facc15; color: #1e1b08; border-color: #fef08a; }
+
+        /* 诊断日志弹窗 */
+        #log-modal {
+            position: fixed; inset: 0;
+            display: none; align-items: center; justify-content: center;
+            background: rgba(0, 0, 0, 0.65);
+            z-index: 45; pointer-events: auto;
+            padding: 16px;
         }
-        .win-card p {
-            margin: 0 0 20px 0; font-size: 14px; color: #cbd5e1;
+        #log-modal.show { display: flex; }
+        .log-card {
+            background: #141926;
+            border: 1.5px solid #38bdf8;
+            border-radius: 16px;
+            padding: 16px;
+            width: 100%; max-width: 560px;
+            max-height: 82vh;
+            display: flex; flex-direction: column; gap: 10px;
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.85);
         }
-        .win-actions {
-            display: flex; gap: 12px; justify-content: center;
+        .log-header {
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 15px; font-weight: bold; color: #7dd3fc;
         }
-        .win-actions button.primary {
-            background: #facc15; color: #1e1b08; border-color: #fef08a;
+        #log-output {
+            width: 100%; height: 300px;
+            background: #0b0f19; color: #e2e8f0;
+            border: 1px solid #334155; border-radius: 10px;
+            padding: 10px; font-family: monospace; font-size: 12px;
+            line-height: 1.5; resize: none;
         }
+        .log-actions { display: flex; gap: 10px; justify-content: flex-end; }
     </style>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 </head>
 <body>
 
-    <div id="top-bar">
-        <div class="player-pill" id="pill-o">
-            <span class="mark-icon o">O</span>
-            <div>
-                <div class="player-label" id="o-name">O 方</div>
-                <div class="sub-score" id="o-sub"></div>
-            </div>
-            <span class="turn-tag">落子</span>
-        </div>
-        <div class="btn-group">
+    <canvas id="gl-canvas"></canvas>
+    <div id="center-divider"></div>
+
+    <!-- 全局顶部控制台 -->
+    <div id="global-dock">
+        <div class="dock-row">
+            <button id="btn-split" class="active-btn" onclick="game.toggleSplitMode()">◫ 左右双区</button>
+            <button id="btn-swap" onclick="game.swapLeftRight()">⇄ 左右互换</button>
+            <button id="btn-seat-preset" onclick="game.cycleSeatPreset()">🧭 座向: 并排同向</button>
             <button id="btn-ai" onclick="game.toggleAI()">👥 双人对战</button>
             <button id="btn-first" style="display:none;" onclick="game.toggleFirstPlayer()">🎯 我先手</button>
-            <button id="btn-flip" onclick="game.toggleFlip()">🔄 面对面</button>
+            <button onclick="game.toggleLogModal()">📋 日志</button>
             <button id="btn-sound" onclick="game.toggleSound()">🔊 音效</button>
+        </div>
+        <div class="dock-row">
+            <button id="rule-cross5" class="active-btn" onclick="game.setRule('cross5')">跨面五连（连5格赢）</button>
+            <button id="rule-misere3" onclick="game.setRule('misere3')">反向三连（连3格输）</button>
+            <button id="rule-face3" onclick="game.setRule('face3')">九宫占面（占3面赢）</button>
         </div>
     </div>
 
-    <div id="rule-bar">
-        <button id="rule-cross5" class="active-btn" onclick="game.setRule('cross5')">跨面五连（连5格赢）</button>
-        <button id="rule-misere3" onclick="game.setRule('misere3')">反向三连（连3格输）</button>
-        <button id="rule-face3" onclick="game.setRule('face3')">九宫占面（占3面赢）</button>
+    <!-- 左视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
+    <div id="zone-left" class="touch-zone">
+        <div class="zone-hud" id="hud-left">
+            <div class="zone-top-row">
+                <button onclick="game.rotateZoneSeat('left')">↻ 左区转向 (<span id="rot-label-left">0°</span>)</button>
+                <div style="display:flex;gap:6px;">
+                    <button onclick="game.undo()">↩️ 悔棋</button>
+                    <button onclick="game.reset()">🔄 重开</button>
+                </div>
+            </div>
+            <div class="zone-bottom-row">
+                <div class="player-pill active" id="pill-left">
+                    <span class="mark-icon x" id="icon-left">X</span>
+                    <div>
+                        <div class="player-label" id="name-left">X 方（左视区）</div>
+                        <div class="sub-score" id="sub-left"></div>
+                    </div>
+                    <span class="turn-tag">落子</span>
+                </div>
+                <!-- 单区模式下在底部右侧同步显示另一方状态 -->
+                <div class="player-pill" id="pill-single-other" style="display:none;">
+                    <span class="mark-icon o" id="icon-single-other">O</span>
+                    <div>
+                        <div class="player-label" id="name-single-other">O 方</div>
+                        <div class="sub-score" id="sub-single-other"></div>
+                    </div>
+                    <span class="turn-tag">落子</span>
+                </div>
+            </div>
+        </div>
     </div>
 
-    <div id="hint">拖动空白处旋转魔方 · 点击正方形方块内部填入 X 或 O</div>
+    <!-- 右视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
+    <div id="zone-right" class="touch-zone">
+        <div class="zone-hud" id="hud-right">
+            <div class="zone-top-row">
+                <button onclick="game.rotateZoneSeat('right')">↻ 右区转向 (<span id="rot-label-right">0°</span>)</button>
+                <div style="display:flex;gap:6px;">
+                    <button onclick="game.undo()">↩️ 悔棋</button>
+                    <button onclick="game.reset()">🔄 重开</button>
+                </div>
+            </div>
+            <div class="zone-bottom-row">
+                <div class="player-pill" id="pill-right">
+                    <span class="mark-icon o" id="icon-right">O</span>
+                    <div>
+                        <div class="player-label" id="name-right">O 方（右视区）</div>
+                        <div class="sub-score" id="sub-right"></div>
+                    </div>
+                    <span class="turn-tag">落子</span>
+                </div>
+            </div>
+        </div>
+    </div>
 
+    <div id="toast"></div>
+
+    <!-- 胜负结算弹窗 -->
     <div id="win-modal">
         <div class="win-card">
             <h2 id="win-title">X 方获胜！</h2>
             <p id="win-sub">已完成连线</p>
             <div class="win-actions">
                 <button onclick="game.hideModal()">查看魔方</button>
+                <button onclick="game.toggleLogModal()">📋 看位置日志</button>
                 <button class="primary" onclick="game.reset()">再来一局</button>
             </div>
         </div>
     </div>
 
-    <div id="bottom-bar">
-        <div class="player-pill active" id="pill-x">
-            <span class="mark-icon x">X</span>
-            <div>
-                <div class="player-label" id="x-name">X 方（先手）</div>
-                <div class="sub-score" id="x-sub"></div>
+    <!-- 诊断日志弹窗 -->
+    <div id="log-modal" onclick="if(event.target===this) game.toggleLogModal()">
+        <div class="log-card">
+            <div class="log-header">
+                <span>📋 3D 魔方落子与连线诊断日志</span>
+                <button style="padding:4px 10px;" onclick="game.toggleLogModal()">✕ 关闭</button>
             </div>
-            <span class="turn-tag">落子</span>
-        </div>
-        <div class="btn-group">
-            <button onclick="game.undo()">↩️ 悔棋</button>
-            <button onclick="game.reset()">🔄 重新开始</button>
+            <textarea id="log-output" readonly></textarea>
+            <div class="log-actions">
+                <button id="btn-copy-log" class="active-btn" onclick="game.copyDiagnosticLog()">📋 一键复制日志（发给AI）</button>
+            </div>
         </div>
     </div>
 
@@ -228,32 +334,35 @@ class TileAudio {
 
 /* 2. 54 格三维魔方表面网格与直线/斜线拓扑引擎 */
 const CubeTicTacToeEngine = (() => {
-    // 6 个面，每面 3x3 = 9 个正方形方块，共 54 个方块
-    // 每个方块由子立方体坐标 p=(x,y,z) ∈ {-1,0,1}^3 与外法线 n ∈ {(±1,0,0),(0,±1,0),(0,0,±1)} 唯一确定，满足 p·n = 1
     const TILES = [];
     const KEY_TO_IDX = new Map();
 
     const FACES = [
-        { id: 'F', n: [0, 0, 1] },
-        { id: 'B', n: [0, 0, -1] },
-        { id: 'U', n: [0, 1, 0] },
-        { id: 'D', n: [0, -1, 0] },
-        { id: 'R', n: [1, 0, 0] },
-        { id: 'L', n: [-1, 0, 0] }
+        { id: 'F', name: '前面F', n: [0, 0, 1],  right: [1, 0, 0],  down: [0, -1, 0] },
+        { id: 'B', name: '后面B', n: [0, 0, -1], right: [-1, 0, 0], down: [0, -1, 0] },
+        { id: 'U', name: '顶面U', n: [0, 1, 0],  right: [1, 0, 0],  down: [0, 0, 1] },
+        { id: 'D', name: '底面D', n: [0, -1, 0], right: [1, 0, 0],  down: [0, 0, -1] },
+        { id: 'R', name: '右面R', n: [1, 0, 0],  right: [0, 0, -1], down: [0, -1, 0] },
+        { id: 'L', name: '左面L', n: [-1, 0, 0], right: [0, 0, 1],  down: [0, -1, 0] }
     ];
 
     FACES.forEach((f, faceIdx) => {
         const [nx, ny, nz] = f.n;
-        for (let x = -1; x <= 1; x++) {
-            for (let y = -1; y <= 1; y++) {
-                for (let z = -1; z <= 1; z++) {
-                    if (x * nx + y * ny + z * nz === 1) {
-                        const idx = TILES.length;
-                        const tile = { idx, faceIdx, faceId: f.id, p: [x, y, z], n: [nx, ny, nz] };
-                        TILES.push(tile);
-                        KEY_TO_IDX.set(`${x},${y},${z}|${nx},${ny},${nz}`, idx);
-                    }
-                }
+        for (let row = 1; row <= 3; row++) {
+            for (let col = 1; col <= 3; col++) {
+                const dc = col - 2;
+                const dr = row - 2;
+                const x = nx + dc * f.right[0] + dr * f.down[0];
+                const y = ny + dc * f.right[1] + dr * f.down[1];
+                const z = nz + dc * f.right[2] + dr * f.down[2];
+                const idx = TILES.length;
+                const label = `${f.name}(第${row}行,第${col}列)`;
+                const tile = {
+                    idx, faceIdx, faceId: f.id, faceName: f.name,
+                    row, col, label, p: [x, y, z], n: [nx, ny, nz]
+                };
+                TILES.push(tile);
+                KEY_TO_IDX.set(`${x},${y},${z}|${nx},${ny},${nz}`, idx);
             }
         }
     });
@@ -262,7 +371,7 @@ const CubeTicTacToeEngine = (() => {
         return KEY_TO_IDX.get(`${p[0]},${p[1]},${p[2]}|${n[0]},${n[1]},${n[2]}`);
     }
 
-    // 1) 提取每个面内部的 8 条三连线（3横 + 3竖 + 2对角线），共 6 * 8 = 48 条
+    // 单面 3 连线（用于反向三连 & 九宫占面）
     const FACE_LINES = FACES.map((_, fIdx) => {
         const faceTiles = TILES.filter(t => t.faceIdx === fIdx);
         const lines = [];
@@ -293,7 +402,7 @@ const CubeTicTacToeEngine = (() => {
         return lines;
     });
 
-    // 2) 提取所有 5 格连续直线与斜线（包含跨棱边连接相邻面的直线与45°斜线）
+    // 跨面 5 连线（直线 + 45°斜线，完整支持正/负轴向跨棱及棱角点折转）
     const CROSS5_LINES = [];
     const CROSS5_SET = new Set();
 
@@ -313,26 +422,24 @@ const CubeTicTacToeEngine = (() => {
             }
 
             if (overAxes.length === 0) {
-                // 仍在当前面上
                 const idx = getTileIdx(nextP, n);
                 if (idx === undefined) return;
                 path.push(idx);
                 p = nextP;
             } else if (overAxes.length === 1) {
-                // 跨过一条棱边进入相邻面
                 const a = overAxes[0];
                 const sign = Math.sign(nextP[a]);
                 const newN = [0, 0, 0];
                 newN[a] = sign;
 
                 const foldedP = nextP.slice();
-                foldedP[a] = sign; // 落在相邻面的边缘列/行
+                foldedP[a] = sign;
 
-                // 折叠后的切向速度：原法线方向变为向内折叠 (-n)
+                // 修复：newN 已带 sign，直接减去 newN 与原法线 n
                 const newV = [
-                    v[0] - sign * newN[0] - n[0],
-                    v[1] - sign * newN[1] - n[1],
-                    v[2] - sign * newN[2] - n[2]
+                    v[0] - newN[0] - n[0],
+                    v[1] - newN[1] - n[1],
+                    v[2] - newN[2] - n[2]
                 ];
 
                 const idx = getTileIdx(foldedP, newN);
@@ -342,7 +449,6 @@ const CubeTicTacToeEngine = (() => {
                 n = newN;
                 v = newV;
             } else {
-                // 遇到三面交汇顶点奇点则停止
                 return;
             }
         }
@@ -368,66 +474,220 @@ const CubeTicTacToeEngine = (() => {
         }
     }
 
-    function findLineOfPlayer(lines, board, player) {
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            if (line.every(idx => board[idx] === player)) {
-                return line;
+    // 补充：相邻两面经由共享棱角点对称折转的对角斜线
+    for (let i = 0; i < FACES.length; i++) {
+        for (let j = 0; j < FACES.length; j++) {
+            if (i === j) continue;
+            const n1 = FACES[i].n;
+            const n2 = FACES[j].n;
+            if (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] !== 0) continue;
+            const ePar = [
+                n1[1] * n2[2] - n1[2] * n2[1],
+                n1[2] * n2[0] - n1[0] * n2[2],
+                n1[0] * n2[1] - n1[1] * n2[0]
+            ];
+            for (const s of [-1, 1]) {
+                const pA = [
+                    n1[0] + n2[0] + s * ePar[0],
+                    n1[1] + n2[1] + s * ePar[1],
+                    n1[2] + n2[2] + s * ePar[2]
+                ];
+                const sixChain = [
+                    getTileIdx([pA[0] - 2 * n2[0] - 2 * s * ePar[0], pA[1] - 2 * n2[1] - 2 * s * ePar[1], pA[2] - 2 * n2[2] - 2 * s * ePar[2]], n1),
+                    getTileIdx([pA[0] - n2[0] - s * ePar[0],         pA[1] - n2[1] - s * ePar[1],         pA[2] - n2[2] - s * ePar[2]],     n1),
+                    getTileIdx(pA, n1),
+                    getTileIdx(pA, n2),
+                    getTileIdx([pA[0] - n1[0] - s * ePar[0],         pA[1] - n1[1] - s * ePar[1],         pA[2] - n1[2] - s * ePar[2]],     n2),
+                    getTileIdx([pA[0] - 2 * n1[0] - 2 * s * ePar[0], pA[1] - 2 * n1[1] - 2 * s * ePar[1], pA[2] - 2 * n1[2] - 2 * s * ePar[2]], n2)
+                ];
+                if (sixChain.every(idx => idx !== undefined)) {
+                    for (let start = 0; start <= 1; start++) {
+                        const sub5 = sixChain.slice(start, start + 5);
+                        const key = sub5.slice().sort((a, b) => a - b).join('-');
+                        if (!CROSS5_SET.has(key)) {
+                            CROSS5_SET.add(key);
+                            CROSS5_LINES.push(sub5);
+                        }
+                    }
+                }
             }
         }
-        return null;
-    }
-
-    // 评估九宫占面模式下的每个面归属（0未占领, 1被X占领, 2被O占领）
-    function getFaceOwners(board) {
-        const owners = new Array(6).fill(0);
-        const winLinesByFace = new Array(6).fill(null);
-        for (let f = 0; f < 6; f++) {
-            const l1 = findLineOfPlayer(FACE_LINES[f], board, 1);
-            if (l1) {
-                owners[f] = 1;
-                winLinesByFace[f] = l1;
-                continue;
-            }
-            const l2 = findLineOfPlayer(FACE_LINES[f], board, 2);
-            if (l2) {
-                owners[f] = 2;
-                winLinesByFace[f] = l2;
-            }
-        }
-        return { owners, winLinesByFace };
     }
 
     const TILE_CROSS5_LINES = Array.from({ length: 54 }, (_, idx) =>
         CROSS5_LINES.filter(line => line.includes(idx))
     );
 
+    function findLineOfPlayer(lines, board, player) {
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (line.every(idx => board[idx] === player)) return line;
+        }
+        return null;
+    }
+
+    function getFaceOwners(board) {
+        const owners = new Array(6).fill(0);
+        for (let f = 0; f < 6; f++) {
+            if (findLineOfPlayer(FACE_LINES[f], board, 1)) owners[f] = 1;
+            else if (findLineOfPlayer(FACE_LINES[f], board, 2)) owners[f] = 2;
+        }
+        return owners;
+    }
+
     return { TILES, FACE_LINES, CROSS5_LINES, TILE_CROSS5_LINES, findLineOfPlayer, getFaceOwners };
 })();
 
-/* 3. Three.js 3D 魔方井字棋渲染与交互 */
-class CubeTicTacToeGame {
+/* 3. 多指触控完全隔离的独立视区控制器（支持单指旋转、双指缩放、座向旋转、零串扰） */
+class IndependentZoneController {
+    constructor(zoneId, zoneEl, initialSpherical, onTapCallback) {
+        this.zoneId = zoneId;
+        this.el = zoneEl;
+        this.onTap = onTapCallback;
+
+        this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+        this.radius = initialSpherical.radius;
+        this.theta = initialSpherical.theta;
+        this.phi = initialSpherical.phi;
+        this.targetRadius = this.radius;
+        this.targetTheta = this.theta;
+        this.targetPhi = this.phi;
+
+        this.seatRot = 0; // 0, 90, 180, 270
+        this.pointers = new Map();
+        this.prevPinchDist = 0;
+
+        this.bindPointerEvents();
+        this.updateCamera();
+    }
+
+    setSeatRotation(deg) {
+        this.seatRot = ((deg % 360) + 360) % 360;
+        this.updateCamera();
+    }
+
+    bindPointerEvents() {
+        const el = this.el;
+
+        el.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button')) return;
+            if (el.setPointerCapture) {
+                try { el.setPointerCapture(e.pointerId); } catch (_) {}
+            }
+            this.pointers.set(e.pointerId, {
+                x: e.clientX,
+                y: e.clientY,
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false
+            });
+            if (this.pointers.size === 2) {
+                const pts = Array.from(this.pointers.values());
+                this.prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            }
+        });
+
+        el.addEventListener('pointermove', (e) => {
+            const ptr = this.pointers.get(e.pointerId);
+            if (!ptr) return;
+
+            const dx = e.clientX - ptr.x;
+            const dy = e.clientY - ptr.y;
+            if (Math.hypot(e.clientX - ptr.startX, e.clientY - ptr.startY) > 8) {
+                ptr.moved = true;
+            }
+            ptr.x = e.clientX;
+            ptr.y = e.clientY;
+
+            // 将屏幕位移转换为当前座向视角下的位移
+            let vdx = dx, vdy = dy;
+            if (this.seatRot === 90) { vdx = dy; vdy = -dx; }
+            else if (this.seatRot === 180) { vdx = -dx; vdy = -dy; }
+            else if (this.seatRot === 270) { vdx = -dy; vdy = dx; }
+
+            if (this.pointers.size === 1) {
+                this.targetTheta -= vdx * 0.0085;
+                this.targetPhi = Math.max(0.18, Math.min(Math.PI - 0.18, this.targetPhi - vdy * 0.0085));
+            } else if (this.pointers.size >= 2) {
+                const pts = Array.from(this.pointers.values());
+                const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                if (this.prevPinchDist > 0 && dist > 10) {
+                    const scale = this.prevPinchDist / dist;
+                    this.targetRadius = Math.max(5.2, Math.min(15.0, this.targetRadius * scale));
+                }
+                this.prevPinchDist = dist;
+                this.targetTheta -= vdx * 0.0045;
+                this.targetPhi = Math.max(0.18, Math.min(Math.PI - 0.18, this.targetPhi - vdy * 0.0045));
+            }
+        });
+
+        const endPointer = (e) => {
+            const ptr = this.pointers.get(e.pointerId);
+            this.pointers.delete(e.pointerId);
+            if (this.pointers.size < 2) this.prevPinchDist = 0;
+
+            if (e.type === 'pointerup' && ptr && !ptr.moved && this.pointers.size === 0) {
+                this.onTap(this.zoneId, e.clientX, e.clientY);
+            }
+        };
+
+        el.addEventListener('pointerup', endPointer);
+        el.addEventListener('pointercancel', endPointer);
+
+        // 兼容鼠标滚轮缩放
+        el.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const factor = e.deltaY > 0 ? 1.08 : 0.92;
+            this.targetRadius = Math.max(5.2, Math.min(15.0, this.targetRadius * factor));
+        }, { passive: false });
+    }
+
+    updateCamera() {
+        this.radius += (this.targetRadius - this.radius) * 0.18;
+        this.theta += (this.targetTheta - this.theta) * 0.18;
+        this.phi += (this.targetPhi - this.phi) * 0.18;
+
+        const sinPhi = Math.sin(this.phi);
+        this.camera.position.set(
+            this.radius * sinPhi * Math.sin(this.theta),
+            this.radius * Math.cos(this.phi),
+            this.radius * sinPhi * Math.cos(this.theta)
+        );
+        this.camera.up.set(0, 1, 0);
+        this.camera.lookAt(0, 0, 0);
+        if (this.seatRot !== 0) {
+            this.camera.rotateZ((-this.seatRot * Math.PI) / 180);
+        }
+    }
+}
+
+/* 4. 3D 魔方井字棋双区对弈主控 */
+class DualZoneCubeGame {
     constructor() {
         this.sound = new TileAudio();
         this.board = new Array(54).fill(0); // 0空, 1=X, 2=O
         this.currentPlayer = 1; // 1=X先手, 2=O后手
-        this.rule = 'cross5'; // 'cross5' | 'misere3' | 'face3'
+        this.rule = 'cross5';
         this.vsAI = false;
-        this.humanPlayer = 1; // 人机模式下玩家执棋：1=X先手, 2=O后手
+        this.humanPlayer = 1;
         this.history = [];
         this.gameOver = false;
         this.aiTimer = null;
+        this.toastTimer = null;
 
-        this.scene = new THREE.Scene();
-        this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-        this.camera.position.set(6.4, 5.4, 7.6);
+        // 双区模式状态
+        this.splitMode = true;       // true = 左右双区独立视角, false = 单区共享
+        this.leftPlayer = 1;         // 左区归属玩家: 1=X, 2=O
+        this.seatPresetIndex = 0;    // 0: 并排(0°/0°), 1: 两端对坐(90°/270°), 2: 上下倒置(0°/180°)
 
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        const canvas = document.getElementById('gl-canvas');
+        this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.outputEncoding = THREE.sRGBEncoding;
-        document.body.appendChild(this.renderer.domElement);
+        this.renderer.setScissorTest(true);
 
+        this.scene = new THREE.Scene();
         this.scene.add(new THREE.AmbientLight(0xffffff, 0.85));
         const light1 = new THREE.DirectionalLight(0xffffff, 0.45);
         light1.position.set(8, 12, 10);
@@ -436,36 +696,42 @@ class CubeTicTacToeGame {
         light2.position.set(-8, -10, -8);
         this.scene.add(light2);
 
-        this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
-        this.controls.enableDamping = true;
-        this.controls.dampingFactor = 0.08;
-        this.controls.enablePan = false;
-        this.controls.minDistance = 5.4;
-        this.controls.maxDistance = 14;
-
         this.cubeGroup = new THREE.Group();
         this.scene.add(this.cubeGroup);
-
         this.tileMeshes = [];
         this.markMeshes = new Array(54).fill(null);
         this.lastBadge = null;
 
+        // 左右两区独立控制器（初始角度略作区分，方便观察）
+        this.zones = {
+            left: new IndependentZoneController(
+                'left',
+                document.getElementById('zone-left'),
+                { radius: 9.6, theta: 0.68, phi: 1.02 },
+                (zId, x, y) => this.handleZoneTap(zId, x, y)
+            ),
+            right: new IndependentZoneController(
+                'right',
+                document.getElementById('zone-right'),
+                { radius: 9.6, theta: -0.68, phi: 1.02 },
+                (zId, x, y) => this.handleZoneTap(zId, x, y)
+            )
+        };
+
         this.initMaterials();
         this.buildCubeTiles();
-        this.bindEvents();
+        this.layoutZonesHUD();
         this.updateUI();
 
         window.addEventListener('resize', () => {
-            this.camera.aspect = window.innerWidth / window.innerHeight;
-            this.camera.updateProjectionMatrix();
             this.renderer.setSize(window.innerWidth, window.innerHeight);
+            this.layoutZonesHUD();
         });
 
         this.animate();
     }
 
     initMaterials() {
-        // 温暖象牙白方块，类似经典井字棋格
         this.matTileDefault = new THREE.MeshStandardMaterial({
             color: 0xf6f1e3, roughness: 0.45, metalness: 0.04
         });
@@ -473,29 +739,18 @@ class CubeTicTacToeGame {
             color: 0xfde047, roughness: 0.35, metalness: 0.08,
             emissive: 0xca8a04, emissiveIntensity: 0.25
         });
-        this.matTileCapturedX = new THREE.MeshStandardMaterial({
-            color: 0xfecaca, roughness: 0.42
-        });
-        this.matTileCapturedO = new THREE.MeshStandardMaterial({
-            color: 0xbfdbfe, roughness: 0.42
-        });
+        this.matTileCapturedX = new THREE.MeshStandardMaterial({ color: 0xfecaca, roughness: 0.42 });
+        this.matTileCapturedO = new THREE.MeshStandardMaterial({ color: 0xbfdbfe, roughness: 0.42 });
 
-        // X（深墨红/黑）与 O（钴蓝）立体符号材质
-        this.matMarkX = new THREE.MeshStandardMaterial({
-            color: 0xdc2626, roughness: 0.3, metalness: 0.1
-        });
-        this.matMarkO = new THREE.MeshStandardMaterial({
-            color: 0x1d4ed8, roughness: 0.3, metalness: 0.1
-        });
+        this.matMarkX = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.1 });
+        this.matMarkO = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3, metalness: 0.1 });
     }
 
     buildCubeTiles() {
-        // 深色内芯，衬托出 9 个正方形方块之间的清晰缝隙
         const coreGeo = new THREE.BoxGeometry(2.96, 2.96, 2.96);
         const coreMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
         this.cubeGroup.add(new THREE.Mesh(coreGeo, coreMat));
 
-        // 54 个独立的正方形面板块（每块 0.93 x 0.93，留出 0.07 缝隙）
         const slabGeo = new THREE.BoxGeometry(0.93, 0.93, 0.08);
         const zAxis = new THREE.Vector3(0, 0, 1);
 
@@ -518,7 +773,6 @@ class CubeTicTacToeGame {
         const pos = new THREE.Vector3(...tile.p).addScaledVector(normal, 0.56);
 
         if (player === 1) {
-            // 立体 X 符号
             const barGeo = new THREE.BoxGeometry(0.68, 0.13, 0.06);
             const b1 = new THREE.Mesh(barGeo, this.matMarkX);
             b1.rotation.z = Math.PI / 4;
@@ -526,10 +780,8 @@ class CubeTicTacToeGame {
             b2.rotation.z = -Math.PI / 4;
             group.add(b1, b2);
         } else {
-            // 立体 O 符号
             const ringGeo = new THREE.TorusGeometry(0.28, 0.062, 14, 32);
-            const ring = new THREE.Mesh(ringGeo, this.matMarkO);
-            group.add(ring);
+            group.add(new THREE.Mesh(ringGeo, this.matMarkO));
         }
 
         group.position.copy(pos);
@@ -544,7 +796,6 @@ class CubeTicTacToeGame {
         }
         if (!tile) return;
 
-        // 在最新落子的方块内框加一圈细提示线
         const frameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.84, 0.84, 0.02));
         const frameMat = new THREE.LineBasicMaterial({ color: 0xeab308 });
         const frame = new THREE.LineSegments(frameGeo, frameMat);
@@ -557,36 +808,63 @@ class CubeTicTacToeGame {
         this.lastBadge = frame;
     }
 
-    bindEvents() {
+    showToast(msg, ms = 1800) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+    }
+
+    // 自适应计算左右分区 HUD 旋转后的宽高，确保两端对坐时 UI 完美贴合边缘
+    layoutZonesHUD() {
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+        const zoneW = this.splitMode ? W * 0.5 : W;
+        const zoneH = H;
+
+        ['left', 'right'].forEach(side => {
+            const hud = document.getElementById(`hud-${side}`);
+            const rot = this.zones[side].seatRot;
+            const swapped = (rot === 90 || rot === 270);
+            hud.style.width = `${swapped ? zoneH : zoneW}px`;
+            hud.style.height = `${swapped ? zoneW : zoneH}px`;
+            hud.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
+            document.getElementById(`rot-label-${side}`).textContent = `${rot}°`;
+        });
+    }
+
+    handleZoneTap(zoneId, clientX, clientY) {
+        if (this.gameOver) return;
+        if (this.vsAI && this.currentPlayer !== this.humanPlayer) return;
+
+        // 双区模式下，校验点击的是否是当前回合玩家的专属半区
+        if (this.splitMode && !this.vsAI) {
+            const zoneOwner = zoneId === 'left' ? this.leftPlayer : (this.leftPlayer === 1 ? 2 : 1);
+            if (zoneOwner !== this.currentPlayer) {
+                const activeMark = this.currentPlayer === 1 ? 'X 方' : 'O 方';
+                const activeSide = this.currentPlayer === this.leftPlayer ? '左区' : '右区';
+                this.showToast(`现在轮到 ${activeMark} 落子（请在${activeSide}点击方块，你的半区可随时转动观察）`);
+                return;
+            }
+        }
+
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+        const vx = (this.splitMode && zoneId === 'right') ? W * 0.5 : 0;
+        const vw = this.splitMode ? W * 0.5 : W;
+
+        const ndc = new THREE.Vector2(
+            ((clientX - vx) / vw) * 2 - 1,
+            -(clientY / H) * 2 + 1
+        );
+
         const raycaster = new THREE.Raycaster();
-        const pointer = new THREE.Vector2();
-        let downX = 0, downY = 0, isDrag = false;
-
-        const dom = this.renderer.domElement;
-        dom.addEventListener('pointerdown', (e) => {
-            downX = e.clientX;
-            downY = e.clientY;
-            isDrag = false;
-        });
-        dom.addEventListener('pointermove', (e) => {
-            if (Math.hypot(e.clientX - downX, e.clientY - downY) > 7) {
-                isDrag = true;
-            }
-        });
-        dom.addEventListener('pointerup', (e) => {
-            if (isDrag || this.gameOver) return;
-            if (this.vsAI && this.currentPlayer !== this.humanPlayer) return;
-
-            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-            raycaster.setFromCamera(pointer, this.camera);
-
-            const hits = raycaster.intersectObjects(this.tileMeshes, false);
-            if (hits.length > 0) {
-                const tileIdx = hits[0].object.userData.tileIdx;
-                this.placeMark(tileIdx);
-            }
-        });
+        raycaster.setFromCamera(ndc, this.zones[zoneId].camera);
+        const hits = raycaster.intersectObjects(this.tileMeshes, false);
+        if (hits.length > 0) {
+            this.placeMark(hits[0].object.userData.tileIdx);
+        }
     }
 
     placeMark(tileIdx) {
@@ -627,7 +905,6 @@ class CubeTicTacToeGame {
                 return true;
             }
         } else if (this.rule === 'misere3') {
-            // 反向三连：横、竖、斜谁先连成 3 格谁输！
             for (let f = 0; f < 6; f++) {
                 const badLine = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[f], this.board, p);
                 if (badLine) {
@@ -637,8 +914,7 @@ class CubeTicTacToeGame {
                 }
             }
         } else if (this.rule === 'face3') {
-            // 九宫占面：率先在 3 个面上连成三格者胜
-            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
+            const owners = CubeTicTacToeEngine.getFaceOwners(this.board);
             this.refreshFaceColors(owners);
             const xFaces = owners.filter(o => o === 1).length;
             const oFaces = owners.filter(o => o === 2).length;
@@ -680,11 +956,9 @@ class CubeTicTacToeGame {
         this.updateUI();
     }
 
-    // 评估跨面五连局势（识别活三、冲四与双线交叉威胁）
+    /* AI 搜索逻辑 */
     evaluateCross5Board(board, aiP, huP) {
-        let score = 0;
-        let aiOpen3 = 0;
-        let huOpen3 = 0;
+        let score = 0, aiOpen3 = 0, huOpen3 = 0;
         const lines = CubeTicTacToeEngine.CROSS5_LINES;
 
         for (let i = 0; i < lines.length; i++) {
@@ -700,35 +974,20 @@ class CubeTicTacToeGame {
             if (cHU === 5) return -1000000;
 
             const endsOpen = board[line[0]] === 0 && board[line[4]] === 0;
-            if (cAI === 4) {
-                score += 18000;
-                aiOpen3++;
-            } else if (cHU === 4) {
-                score -= 28000;
-                huOpen3++;
-            } else if (cAI === 3) {
-                score += endsOpen ? 3400 : 520;
-                if (endsOpen) aiOpen3++;
-            } else if (cHU === 3) {
-                score -= endsOpen ? 6200 : 900;
-                if (endsOpen) huOpen3++;
-            } else if (cAI === 2) {
-                score += endsOpen ? 140 : 60;
-            } else if (cHU === 2) {
-                score -= endsOpen ? 220 : 95;
-            } else if (cAI === 1) {
-                score += 10;
-            } else if (cHU === 1) {
-                score -= 14;
-            }
+            if (cAI === 4) { score += 18000; aiOpen3++; }
+            else if (cHU === 4) { score -= 28000; huOpen3++; }
+            else if (cAI === 3) { score += endsOpen ? 3400 : 520; if (endsOpen) aiOpen3++; }
+            else if (cHU === 3) { score -= endsOpen ? 6200 : 900; if (endsOpen) huOpen3++; }
+            else if (cAI === 2) score += endsOpen ? 140 : 60;
+            else if (cHU === 2) score -= endsOpen ? 220 : 95;
+            else if (cAI === 1) score += 10;
+            else if (cHU === 1) score -= 14;
         }
-
         if (aiOpen3 >= 2) score += 14000;
         if (huOpen3 >= 2) score -= 22000;
         return score;
     }
 
-    // 筛选最有价值的候选落子点（按攻防紧迫度 + 交叉连线度排序）
     getCross5Candidates(board, aiP, huP, limit) {
         const scored = [];
         for (let idx = 0; idx < 54; idx++) {
@@ -757,7 +1016,6 @@ class CubeTicTacToeGame {
         return scored.slice(0, limit).map(item => item.idx);
     }
 
-    // 3层 Alpha-Beta 极小化极大博弈搜索
     alphaBetaCross5(board, depth, alpha, beta, isMax, aiP, huP) {
         const evalScore = this.evaluateCross5Board(board, aiP, huP);
         if (Math.abs(evalScore) >= 900000 || depth === 0) {
@@ -793,7 +1051,6 @@ class CubeTicTacToeGame {
         }
     }
 
-    // 智能 AI（支持三种规则与先后手）
     performAIMove() {
         const aiP = this.humanPlayer === 1 ? 2 : 1;
         const huP = this.humanPlayer;
@@ -804,32 +1061,24 @@ class CubeTicTacToeGame {
         if (empty.length === 0) return;
 
         let chosen = empty[0];
-
         if (this.rule === 'cross5') {
-            // 开局第一手随机抢占高连线度面心
             if (this.history.length === 0) {
                 const centers = [4, 13, 22, 31, 40, 49];
-                chosen = centers[Math.floor(Math.random() * centers.length)];
-                this.placeMark(chosen);
+                this.placeMark(centers[Math.floor(Math.random() * centers.length)]);
                 return;
             }
-
-            // 1. 绝杀检查：自己能否一步连5
             for (const idx of empty) {
                 this.board[idx] = aiP;
                 const win = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, aiP);
                 this.board[idx] = 0;
                 if (win) { this.placeMark(idx); return; }
             }
-            // 2. 急防检查：对手下一步是否直接连5
             for (const idx of empty) {
                 this.board[idx] = huP;
                 const threat = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, huP);
                 this.board[idx] = 0;
                 if (threat) { this.placeMark(idx); return; }
             }
-
-            // 3. 3层 Alpha-Beta 深度推演
             const candidates = this.getCross5Candidates(this.board, aiP, huP, 14);
             let bestVal = -Infinity;
             chosen = candidates[0];
@@ -838,10 +1087,7 @@ class CubeTicTacToeGame {
                 this.board[idx] = aiP;
                 const val = this.alphaBetaCross5(this.board, 2, -Infinity, Infinity, false, aiP, huP);
                 this.board[idx] = 0;
-                if (val > bestVal) {
-                    bestVal = val;
-                    chosen = idx;
-                }
+                if (val > bestVal) { bestVal = val; chosen = idx; }
             }
         } else if (this.rule === 'misere3') {
             const safeMoves = empty.filter(idx => {
@@ -865,14 +1111,11 @@ class CubeTicTacToeGame {
                         if (!pBad) playerSafe++;
                     }
                     this.board[idx] = 0;
-                    if (playerSafe < minPlayerSafe) {
-                        minPlayerSafe = playerSafe;
-                        chosen = idx;
-                    }
+                    if (playerSafe < minPlayerSafe) { minPlayerSafe = playerSafe; chosen = idx; }
                 }
             }
         } else if (this.rule === 'face3') {
-            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
+            const owners = CubeTicTacToeEngine.getFaceOwners(this.board);
             let bestScore = -1;
             for (const idx of empty) {
                 const fIdx = CubeTicTacToeEngine.TILES[idx].faceIdx;
@@ -892,8 +1135,56 @@ class CubeTicTacToeGame {
                 if (score > bestScore) { bestScore = score; chosen = idx; }
             }
         }
-
         this.placeMark(chosen);
+    }
+
+    /* 双区、换位、座向控制 */
+    toggleSplitMode() {
+        this.splitMode = !this.splitMode;
+        document.body.classList.toggle('single-mode', !this.splitMode);
+        const btn = document.getElementById('btn-split');
+        btn.textContent = this.splitMode ? '◫ 左右双区' : '⬜ 单区共享';
+        btn.classList.toggle('active-btn', this.splitMode);
+        document.getElementById('btn-swap').style.display = this.splitMode ? 'inline-block' : 'none';
+        this.layoutZonesHUD();
+        this.updateUI();
+        this.showToast(this.splitMode ? '已开启左右双区独立视角，十指互不干扰' : '已切换为单区共享视角');
+    }
+
+    swapLeftRight() {
+        this.leftPlayer = this.leftPlayer === 1 ? 2 : 1;
+        // 顺便交换左右两区的当前观察角度，让双方无需重新找角度
+        const zL = this.zones.left;
+        const zR = this.zones.right;
+        [zL.targetTheta, zR.targetTheta] = [zR.targetTheta, zL.targetTheta];
+        [zL.targetPhi, zR.targetPhi] = [zR.targetPhi, zL.targetPhi];
+        [zL.targetRadius, zR.targetRadius] = [zR.targetRadius, zL.targetRadius];
+
+        this.updateUI();
+        const leftName = this.leftPlayer === 1 ? 'X 方' : 'O 方';
+        const rightName = this.leftPlayer === 1 ? 'O 方' : 'X 方';
+        this.showToast(`左右视区已互换：左区=${leftName}，右区=${rightName}`);
+    }
+
+    rotateZoneSeat(side) {
+        const z = this.zones[side];
+        z.setSeatRotation(z.seatRot + 90);
+        this.layoutZonesHUD();
+    }
+
+    cycleSeatPreset() {
+        const presets = [
+            { name: '并排同向', left: 0, right: 0 },
+            { name: '两端对坐', left: 90, right: 270 },
+            { name: '上下倒置', left: 0, right: 180 }
+        ];
+        this.seatPresetIndex = (this.seatPresetIndex + 1) % presets.length;
+        const p = presets[this.seatPresetIndex];
+        this.zones.left.setSeatRotation(p.left);
+        this.zones.right.setSeatRotation(p.right);
+        document.getElementById('btn-seat-preset').textContent = `🧭 座向: ${p.name}`;
+        this.layoutZonesHUD();
+        this.showToast(`已切换座向预设：${p.name}（左区 ${p.left}° / 右区 ${p.right}°）`);
     }
 
     setRule(ruleName) {
@@ -901,26 +1192,7 @@ class CubeTicTacToeGame {
         ['cross5', 'misere3', 'face3'].forEach(r => {
             document.getElementById(`rule-${r}`).classList.toggle('active-btn', r === ruleName);
         });
-        const hints = {
-            cross5: '拖动旋转魔方 · 点击方块填入 X/O · 直线或斜线（含跨邻面）连成 5 格赢',
-            misere3: '致敬挑战：单面横、竖、斜，谁先被迫连成 3 格谁就上当判负！',
-            face3: '九宫占面：单面连成 3 格即占领该面，率先占领 3 个面者获胜'
-        };
-        document.getElementById('hint').textContent = hints[ruleName];
         this.reset();
-    }
-
-    syncPlayerLabels() {
-        if (!this.vsAI) {
-            document.getElementById('x-name').textContent = 'X 方（先手）';
-            document.getElementById('o-name').textContent = 'O 方';
-        } else if (this.humanPlayer === 1) {
-            document.getElementById('x-name').textContent = '你（X 先手）';
-            document.getElementById('o-name').textContent = 'AI（O 后手）';
-        } else {
-            document.getElementById('x-name').textContent = 'AI（X 先手）';
-            document.getElementById('o-name').textContent = '你（O 后手）';
-        }
     }
 
     toggleAI() {
@@ -930,7 +1202,12 @@ class CubeTicTacToeGame {
         btn.textContent = this.vsAI ? '🤖 人机对决' : '👥 双人对战';
         btn.classList.toggle('active-btn', this.vsAI);
         firstBtn.style.display = this.vsAI ? 'inline-block' : 'none';
-        this.syncPlayerLabels();
+
+        // 切换为人机对决时自动切到单区大图，切回双人时自动恢复左右双区
+        if (this.vsAI && this.splitMode) this.toggleSplitMode();
+        else if (!this.vsAI && !this.splitMode) this.toggleSplitMode();
+
+        this.updateUI();
         this.reset();
     }
 
@@ -939,7 +1216,7 @@ class CubeTicTacToeGame {
         const firstBtn = document.getElementById('btn-first');
         firstBtn.textContent = this.humanPlayer === 1 ? '🎯 我先手' : '🤖 AI先手';
         firstBtn.classList.toggle('active-btn', this.humanPlayer === 2);
-        this.syncPlayerLabels();
+        this.updateUI();
         this.reset();
     }
 
@@ -961,8 +1238,7 @@ class CubeTicTacToeGame {
         }
 
         if (this.rule === 'face3') {
-            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
-            this.refreshFaceColors(owners);
+            this.refreshFaceColors(CubeTicTacToeEngine.getFaceOwners(this.board));
         } else {
             this.tileMeshes.forEach(m => { m.material = this.matTileDefault; });
         }
@@ -991,31 +1267,63 @@ class CubeTicTacToeGame {
         }
         this.updateLastMoveRing(null);
         this.updateUI();
+
         if (this.vsAI && this.humanPlayer === 2) {
             this.aiTimer = setTimeout(() => this.performAIMove(), 300);
         }
     }
 
-    updateUI() {
-        document.getElementById('pill-x').classList.toggle('active', !this.gameOver && this.currentPlayer === 1);
-        document.getElementById('pill-o').classList.toggle('active', !this.gameOver && this.currentPlayer === 2);
-
-        if (this.rule === 'face3') {
-            const { owners } = CubeTicTacToeEngine.getFaceOwners(this.board);
-            const xFaces = owners.filter(o => o === 1).length;
-            const oFaces = owners.filter(o => o === 2).length;
-            document.getElementById('x-sub').textContent = `已占 ${xFaces} / 3 面`;
-            document.getElementById('o-sub').textContent = `已占 ${oFaces} / 3 面`;
-        } else {
-            document.getElementById('x-sub').textContent = '';
-            document.getElementById('o-sub').textContent = '';
-        }
+    getPlayerLabel(p) {
+        if (!this.vsAI) return p === 1 ? 'X 方（先手）' : 'O 方';
+        if (p === this.humanPlayer) return p === 1 ? '你（X 先手）' : '你（O 后手）';
+        return p === 1 ? 'AI（X 先手）' : 'AI（O 后手）';
     }
 
-    toggleFlip() {
-        const bar = document.getElementById('top-bar');
-        const flipped = bar.classList.toggle('flipped');
-        document.getElementById('btn-flip').classList.toggle('active-btn', flipped);
+    updateUI() {
+        const rightPlayer = this.leftPlayer === 1 ? 2 : 1;
+        let xSub = '', oSub = '';
+        if (this.rule === 'face3') {
+            const owners = CubeTicTacToeEngine.getFaceOwners(this.board);
+            xSub = `已占 ${owners.filter(o => o === 1).length} / 3 面`;
+            oSub = `已占 ${owners.filter(o => o === 2).length} / 3 面`;
+        }
+
+        if (this.splitMode) {
+            document.getElementById('pill-single-other').style.display = 'none';
+
+            // 左区铭牌
+            const iconL = document.getElementById('icon-left');
+            iconL.textContent = this.leftPlayer === 1 ? 'X' : 'O';
+            iconL.className = `mark-icon ${this.leftPlayer === 1 ? 'x' : 'o'}`;
+            document.getElementById('name-left').textContent = `${this.getPlayerLabel(this.leftPlayer)} · 左区`;
+            document.getElementById('sub-left').textContent = this.leftPlayer === 1 ? xSub : oSub;
+            document.getElementById('pill-left').classList.toggle('active', !this.gameOver && this.currentPlayer === this.leftPlayer);
+
+            // 右区铭牌
+            const iconR = document.getElementById('icon-right');
+            iconR.textContent = rightPlayer === 1 ? 'X' : 'O';
+            iconR.className = `mark-icon ${rightPlayer === 1 ? 'x' : 'o'}`;
+            document.getElementById('name-right').textContent = `${this.getPlayerLabel(rightPlayer)} · 右区`;
+            document.getElementById('sub-right').textContent = rightPlayer === 1 ? xSub : oSub;
+            document.getElementById('pill-right').classList.toggle('active', !this.gameOver && this.currentPlayer === rightPlayer);
+        } else {
+            // 单区共享模式：底部左右同时展示双方铭牌
+            document.getElementById('pill-single-other').style.display = 'flex';
+
+            const iconL = document.getElementById('icon-left');
+            iconL.textContent = 'X';
+            iconL.className = 'mark-icon x';
+            document.getElementById('name-left').textContent = this.getPlayerLabel(1);
+            document.getElementById('sub-left').textContent = xSub;
+            document.getElementById('pill-left').classList.toggle('active', !this.gameOver && this.currentPlayer === 1);
+
+            const iconO = document.getElementById('icon-single-other');
+            iconO.textContent = 'O';
+            iconO.className = 'mark-icon o';
+            document.getElementById('name-single-other').textContent = this.getPlayerLabel(2);
+            document.getElementById('sub-single-other').textContent = oSub;
+            document.getElementById('pill-single-other').classList.toggle('active', !this.gameOver && this.currentPlayer === 2);
+        }
     }
 
     toggleSound() {
@@ -1027,14 +1335,121 @@ class CubeTicTacToeGame {
         document.getElementById('win-modal').classList.remove('show');
     }
 
+    /* 诊断日志 */
+    buildDiagnosticReport() {
+        const lines = [];
+        lines.push(`=== 3D魔方井字棋 位置与连线诊断日志 ===`);
+        lines.push(`当前规则: ${this.rule} | 双区模式: ${this.splitMode} | 总步数: ${this.history.length} | 游戏结束: ${this.gameOver} | 判胜路径总数: ${CubeTicTacToeEngine.CROSS5_LINES.length}`);
+        lines.push('');
+        lines.push('【1. 落子顺序记录】');
+        if (this.history.length === 0) {
+            lines.push('(暂无落子)');
+        } else {
+            this.history.forEach((h, step) => {
+                const t = CubeTicTacToeEngine.TILES[h.tileIdx];
+                const mark = h.player === 1 ? 'X' : 'O';
+                lines.push(`第${step + 1}手 [${mark}] -> ${t.label} | idx=${t.idx} | p=(${t.p.join(',')}) n=(${t.n.join(',')})`);
+            });
+        }
+        lines.push('');
+        lines.push('【2. 当前盘面所有 X 坐标】');
+        const xTiles = CubeTicTacToeEngine.TILES.filter(t => this.board[t.idx] === 1);
+        lines.push(xTiles.length ? xTiles.map(t => `${t.label}[idx=${t.idx}, p=(${t.p.join(',')})]`).join(' ; ') : '(无)');
+        lines.push('');
+        lines.push('【3. 当前盘面所有 O 坐标】');
+        const oTiles = CubeTicTacToeEngine.TILES.filter(t => this.board[t.idx] === 2);
+        lines.push(oTiles.length ? oTiles.map(t => `${t.label}[idx=${t.idx}, p=(${t.p.join(',')})]`).join(' ; ') : '(无)');
+        lines.push('');
+        lines.push('【4. 跨面五连检测结果（命中 >=3 颗同色的路线）】');
+        let foundAny = false;
+        for (const p of [1, 2]) {
+            const mark = p === 1 ? 'X' : 'O';
+            const matched = [];
+            for (const route of CubeTicTacToeEngine.CROSS5_LINES) {
+                const count = route.filter(idx => this.board[idx] === p).length;
+                const oppCount = route.filter(idx => this.board[idx] === (p === 1 ? 2 : 1)).length;
+                if (count >= 3 && oppCount === 0) matched.push({ count, route });
+            }
+            matched.sort((a, b) => b.count - a.count);
+            matched.slice(0, 8).forEach(m => {
+                foundAny = true;
+                const desc = m.route.map(idx => {
+                    const t = CubeTicTacToeEngine.TILES[idx];
+                    const state = this.board[idx] === p ? mark : '空';
+                    return `${t.label}(${state})`;
+                }).join(' -> ');
+                lines.push(`[${mark} 已连 ${m.count}/5] ${desc}`);
+            });
+        }
+        if (!foundAny) lines.push('(暂无 >=3 颗的纯净连线)');
+        return lines.join('\n');
+    }
+
+    toggleLogModal() {
+        const modal = document.getElementById('log-modal');
+        const willOpen = !modal.classList.contains('show');
+        if (willOpen) {
+            document.getElementById('log-output').value = this.buildDiagnosticReport();
+            document.getElementById('btn-copy-log').textContent = '📋 一键复制日志（发给AI）';
+        }
+        modal.classList.toggle('show', willOpen);
+    }
+
+    copyDiagnosticLog() {
+        const textarea = document.getElementById('log-output');
+        textarea.select();
+        textarea.setSelectionRange(0, 99999);
+        const btn = document.getElementById('btn-copy-log');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(textarea.value).then(() => {
+                btn.textContent = '✅ 已复制！可直接粘贴发给我';
+            }).catch(() => {
+                document.execCommand('copy');
+                btn.textContent = '✅ 已复制！可直接粘贴发给我';
+            });
+        } else {
+            document.execCommand('copy');
+            btn.textContent = '✅ 已复制！可直接粘贴发给我';
+        }
+    }
+
     animate() {
         requestAnimationFrame(() => this.animate());
-        this.controls.update();
-        this.renderer.render(this.scene, this.camera);
+
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+
+        if (this.splitMode) {
+            const halfW = W * 0.5;
+
+            // 渲染左视区
+            this.zones.left.camera.aspect = halfW / H;
+            this.zones.left.camera.updateProjectionMatrix();
+            this.zones.left.updateCamera();
+            this.renderer.setViewport(0, 0, halfW, H);
+            this.renderer.setScissor(0, 0, halfW, H);
+            this.renderer.render(this.scene, this.zones.left.camera);
+
+            // 渲染右视区
+            this.zones.right.camera.aspect = halfW / H;
+            this.zones.right.camera.updateProjectionMatrix();
+            this.zones.right.updateCamera();
+            this.renderer.setViewport(halfW, 0, halfW, H);
+            this.renderer.setScissor(halfW, 0, halfW, H);
+            this.renderer.render(this.scene, this.zones.right.camera);
+        } else {
+            // 渲染单区共享视口
+            this.zones.left.camera.aspect = W / H;
+            this.zones.left.camera.updateProjectionMatrix();
+            this.zones.left.updateCamera();
+            this.renderer.setViewport(0, 0, W, H);
+            this.renderer.setScissor(0, 0, W, H);
+            this.renderer.render(this.scene, this.zones.left.camera);
+        }
     }
 }
 
-const game = new CubeTicTacToeGame();
+const game = new DualZoneCubeGame();
 </script>
 </body>
 </html>
