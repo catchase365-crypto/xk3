@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>3D 魔方井字棋 | 逐面轮换版</title>
+    <title>3D 魔方井字棋 | 绒毛主题版</title>
     <style>
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         html, body {
@@ -60,7 +60,7 @@
             gap: 8px; flex-wrap: wrap;
         }
 
-        /* 玩家状态铭牌（纯黑OLED赛博霓虹） */
+        /* 玩家状态铭牌 */
         .player-pill {
             pointer-events: auto;
             display: flex; align-items: center; gap: 9px;
@@ -104,7 +104,7 @@
         }
         .player-pill.active .turn-tag { display: inline-block; }
 
-        /* 顶部全局控制台（悬浮在顶部中央） */
+        /* 顶部全局控制台 */
         #global-dock {
             position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
             z-index: 30;
@@ -152,6 +152,12 @@
             color: #000000;
             border-color: #80f9ff;
             box-shadow: 0 0 14px rgba(0, 243, 255, 0.55);
+        }
+        button.plush-btn {
+            background: linear-gradient(135deg, #ff7eb3, #ff2a85);
+            color: #ffffff;
+            border-color: #fbcfe8;
+            box-shadow: 0 0 14px rgba(255, 42, 133, 0.5);
         }
 
         /* 底部短暂提示浮标 */
@@ -243,6 +249,7 @@
             <button id="btn-seat-preset" onclick="game.cycleSeatPreset()">🧭 座向: 并排同向</button>
             <button id="btn-ai" onclick="game.toggleAI()">👥 双人对战</button>
             <button id="btn-first" style="display:none;" onclick="game.toggleFirstPlayer()">🎯 我先手</button>
+            <button id="btn-fur" class="plush-btn" onclick="game.cycleFurTheme()">🧸 绒毛: 暗夜</button>
             <button onclick="game.toggleLogModal()">📋 日志</button>
             <button id="btn-sound" onclick="game.toggleSound()">🔊 音效</button>
         </div>
@@ -255,7 +262,7 @@
         <div id="face-status-bar">逐面轮换｜第 1/6 面未定：X 方直接点击任意面落子即锁定该面</div>
     </div>
 
-    <!-- 左视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
+    <!-- 左视区 -->
     <div id="zone-left" class="touch-zone">
         <div class="zone-hud" id="hud-left">
             <div class="zone-top-row">
@@ -274,7 +281,6 @@
                     </div>
                     <span class="turn-tag">落子</span>
                 </div>
-                <!-- 单区模式下在底部右侧同步显示另一方状态 -->
                 <div class="player-pill" id="pill-single-other" style="display:none;">
                     <span class="mark-icon o" id="icon-single-other">O</span>
                     <div>
@@ -287,7 +293,7 @@
         </div>
     </div>
 
-    <!-- 右视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
+    <!-- 右视区 -->
     <div id="zone-right" class="touch-zone">
         <div class="zone-hud" id="hud-right">
             <div class="zone-top-row">
@@ -409,7 +415,6 @@ const CubeTicTacToeEngine = (() => {
         return KEY_TO_IDX.get(`${p[0]},${p[1]},${p[2]}|${n[0]},${n[1]},${n[2]}`);
     }
 
-    // 单面 3 连线（用于反向三连 & 九宫占面）
     const FACE_LINES = FACES.map((_, fIdx) => {
         const faceTiles = TILES.filter(t => t.faceIdx === fIdx);
         const lines = [];
@@ -440,7 +445,6 @@ const CubeTicTacToeEngine = (() => {
         return lines;
     });
 
-    // 跨面 5 连线（直线 + 45°斜线，完整保留原始引擎规则）
     const CROSS5_LINES = [];
     const CROSS5_SET = new Set();
 
@@ -535,6 +539,383 @@ const CubeTicTacToeEngine = (() => {
     return { FACES, TILES, FACE_LINES, CROSS5_LINES, TILE_CROSS5_LINES, findLineOfPlayer, getFaceOwners };
 })();
 
+/* 2.5 3D 绒毛壳体渲染器（16层InstancedMesh + 枕形圆角方块 + 植绒X/O + 动态拨毛） */
+const PlushFurSystem = (() => {
+    const SHELL_COUNT = 16;
+
+    // 生成圆角方形枕头几何体（Squircle Pillow），使边缘法线向外放射从而长出蓬松外轮廓绒毛
+    function createPlushSquircleGeometry() {
+        const geo = new THREE.PlaneGeometry(0.92, 0.92, 26, 26);
+        const pos = geo.attributes.position;
+        const uv = geo.attributes.uv;
+
+        for (let i = 0; i < pos.count; i++) {
+            const u = uv.getX(i) * 2.0 - 1.0; // -1 .. 1
+            const v = uv.getY(i) * 2.0 - 1.0; // -1 .. 1
+            const rSq = Math.max(Math.abs(u), Math.abs(v));
+
+            let x = 0, y = 0;
+            if (rSq > 1e-5) {
+                const len2 = Math.hypot(u, v);
+                const dx = u / len2;
+                const dy = v / len2;
+                const p = 4.4;
+                const rSquircle = Math.pow(Math.pow(Math.abs(dx), p) + Math.pow(Math.abs(dy), p), -1.0 / p);
+                const scale = rSq * rSquircle;
+                x = dx * scale * 0.455;
+                y = dy * scale * 0.455;
+            }
+
+            // 枕形鼓起 + 边缘微向下卷曲，保证外圈绒毛向外炸开
+            const edgeDist = Math.max(0.0, 1.0 - rSq);
+            const dome = 0.048 * Math.pow(edgeDist, 0.55);
+            const skirt = -0.022 * Math.pow(rSq, 3.6);
+            const z = dome + skirt;
+
+            pos.setXYZ(i, x, y, z);
+        }
+
+        geo.computeVertexNormals();
+        return geo;
+    }
+
+    // 生成高密度无缝毛囊纤维纹理
+    function createFurDataTexture() {
+        const size = 256;
+        const data = new Uint8Array(size * size * 4);
+
+        let seed = 1337;
+        const rand = () => {
+            seed = (seed * 16807) % 2147483647;
+            return (seed - 1) / 2147483646;
+        };
+
+        // 底层微噪点
+        for (let i = 0; i < size * size; i++) {
+            data[i * 4 + 0] = Math.floor(rand() * 45);
+            data[i * 4 + 1] = Math.floor(rand() * 80);
+            data[i * 4 + 2] = Math.floor(80 + rand() * 175);
+            data[i * 4 + 3] = Math.floor(rand() * 255);
+        }
+
+        // 散布 22,000 根细腻柔软绒毛毛囊
+        const strandCount = 22000;
+        for (let s = 0; s < strandCount; s++) {
+            const cx = rand() * size;
+            const cy = rand() * size;
+            const radius = 1.15 + rand() * 1.15;
+            const height = 0.32 + Math.pow(rand(), 0.72) * 0.68;
+            const tint = rand();
+            const phase = rand();
+
+            const minX = Math.floor(cx - radius - 1);
+            const maxX = Math.ceil(cx + radius + 1);
+            const minY = Math.floor(cy - radius - 1);
+            const maxY = Math.ceil(cy + radius + 1);
+
+            for (let y = minY; y <= maxY; y++) {
+                const wy = ((y % size) + size) % size;
+                for (let x = minX; x <= maxX; x++) {
+                    const wx = ((x % size) + size) % size;
+                    const dist = Math.hypot(x - cx, y - cy);
+                    if (dist <= radius) {
+                        const core = 1.0 - dist / radius;
+                        const thickness = Math.min(1.0, core * 1.45);
+                        const idx = (wy * size + wx) * 4;
+                        const curH = data[idx + 1] / 255;
+                        if (height * core > curH * 0.85) {
+                            data[idx + 0] = Math.max(data[idx + 0], Math.floor(thickness * 255));
+                            data[idx + 1] = Math.max(data[idx + 1], Math.floor(height * 255));
+                            data[idx + 2] = Math.floor(tint * 255);
+                            data[idx + 3] = Math.floor(phase * 255);
+                        }
+                    }
+                }
+            }
+        }
+
+        const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.magFilter = THREE.LinearFilter;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.generateMipmaps = true;
+        tex.needsUpdate = true;
+        return tex;
+    }
+
+    function createFurMaterial(furTex) {
+        return new THREE.ShaderMaterial({
+            uniforms: {
+                uFurTex: { value: furTex },
+                uTime: { value: 0 },
+                uFurLength: { value: 0.145 },
+                uThemeMode: { value: 0.0 }, // 0.0 = 暗夜黑绒, 1.0 = 奶霜粉绒
+                uLockedFace: { value: -1.0 },
+                uBrushPos: { value: new THREE.Vector3(99, 99, 99) },
+                uBrushVel: { value: new THREE.Vector3(0, 0, 0) },
+                uBrushStrength: { value: 0.0 }
+            },
+            vertexShader: `
+                attribute float aLayer;
+                attribute vec4 aTileState;   // x: mark(0/1/2), y: faceOwner(0/1/2), z: winHighlight(0/1), w: lastMove(0/1)
+                attribute float aFaceIdx;
+
+                uniform float uTime;
+                uniform float uFurLength;
+                uniform vec3 uBrushPos;
+                uniform vec3 uBrushVel;
+                uniform float uBrushStrength;
+
+                varying vec2 vUv;
+                varying float vLayer;
+                varying vec4 vTileState;
+                varying float vFaceIdx;
+                varying vec3 vWorldNormal;
+                varying vec3 vWorldPos;
+                varying float vBrushPress;
+
+                void main() {
+                    vUv = uv;
+                    vLayer = aLayer;
+                    vTileState = aTileState;
+                    vFaceIdx = aFaceIdx;
+
+                    // 标记处（X或O）绒毛更蓬松高耸，产生3D植绒凸起感
+                    vec2 p = (uv - 0.5) * 2.0;
+                    float markBoost = aTileState.x > 0.5 ? 1.24 : 1.0;
+
+                    // 绒毛沿着法线向外壳层生长
+                    vec3 displaced = position + normal * (aLayer * uFurLength * markBoost);
+
+                    // 转换到实例世界坐标以计算自然微风摆动与鼠标/指尖拨毛效果
+                    vec4 instPos = vec4(displaced, 1.0);
+                    #ifdef USE_INSTANCING
+                        instPos = instanceMatrix * instPos;
+                    #endif
+                    vec4 worldPos4 = modelMatrix * instPos;
+
+                    // 柔和自然呼吸微风
+                    float bendFactor = aLayer * aLayer;
+                    float phase = worldPos4.x * 3.1 + worldPos4.y * 2.7 + worldPos4.z * 3.5;
+                    vec3 wind = vec3(
+                        sin(uTime * 1.9 + phase),
+                        cos(uTime * 1.6 + phase * 1.2),
+                        sin(uTime * 2.1 + phase * 0.9)
+                    ) * 0.014 * bendFactor;
+
+                    // 指尖/鼠标拂过拨毛物理：靠近光标的毛尖向外散开并顺势倒伏
+                    vec3 toFur = worldPos4.xyz - uBrushPos;
+                    float dist = length(toFur);
+                    float influence = smoothstep(0.95, 0.0, dist) * uBrushStrength;
+                    vec3 radialPush = dist > 0.001 ? normalize(toFur) * 0.095 : vec3(0.0);
+                    vec3 dragPush = uBrushVel * 0.22;
+                    worldPos4.xyz += wind + (radialPush + dragPush) * influence * bendFactor;
+
+                    vBrushPress = influence;
+                    vWorldPos = worldPos4.xyz;
+
+                    vec3 instNormal = normal;
+                    #ifdef USE_INSTANCING
+                        instNormal = mat3(instanceMatrix) * instNormal;
+                    #endif
+                    vWorldNormal = normalize(mat3(modelMatrix) * instNormal);
+
+                    gl_Position = projectionMatrix * viewMatrix * worldPos4;
+                }
+            `,
+            fragmentShader: `
+                uniform sampler2D uFurTex;
+                uniform float uTime;
+                uniform float uThemeMode;
+                uniform float uLockedFace;
+
+                varying vec2 vUv;
+                varying float vLayer;
+                varying vec4 vTileState;
+                varying float vFaceIdx;
+                varying vec3 vWorldNormal;
+                varying vec3 vWorldPos;
+                varying float vBrushPress;
+
+                float sdSegment(vec2 p, vec2 a, vec2 b) {
+                    vec2 pa = p - a, ba = b - a;
+                    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+                    return length(pa - ba * h);
+                }
+
+                void main() {
+                    // 高频采样绒毛纤维，产生细密天鹅绒/长毛绒质感
+                    vec2 furUv = vUv * 3.6;
+                    vec4 furSample = texture2D(uFurTex, furUv);
+                    float strandThickness = furSample.r;
+                    float strandMaxH = furSample.g;
+                    float strandTint = furSample.b;
+
+                    // 圆角外边缘毛囊渐疏，形成自然蓬松飞毛边缘
+                    vec2 p = (vUv - 0.5) * 2.0;
+                    float rSq = max(abs(p.x), abs(p.y));
+                    float edgeFade = 1.0 - smoothstep(0.76, 1.02, rSq) * 0.42;
+
+                    // 壳层裁剪：底层皮肤(vLayer==0)完全不透明，越往毛尖越细密分明
+                    if (vLayer > 0.02) {
+                        float effectiveH = strandMaxH * edgeFade;
+                        float taper = smoothstep(vLayer - 0.08, vLayer + 0.12, effectiveH);
+                        if (strandThickness * taper < 0.24) discard;
+                    }
+
+                    // 计算当前格内 X 或 O 的植绒区域 SDF
+                    float dMark = 10.0;
+                    if (vTileState.x > 0.5 && vTileState.x < 1.5) {
+                        // X 形状
+                        float d1 = sdSegment(p, vec2(-0.42, -0.42), vec2(0.42, 0.42));
+                        float d2 = sdSegment(p, vec2(-0.42,  0.42), vec2(0.42, -0.42));
+                        dMark = min(d1, d2) - 0.135;
+                    } else if (vTileState.x > 1.5) {
+                        // O 环形
+                        dMark = abs(length(p) - 0.45) - 0.135;
+                    }
+
+                    // 底座绒毛色板（暗夜黑绒 vs 奶霜粉绒）
+                    vec3 baseRoot, baseTip;
+                    if (uThemeMode < 0.5) {
+                        // 暗夜深邃绒毛（带极微妙冷紫蓝光泽）
+                        baseRoot = vec3(0.035, 0.045, 0.085);
+                        baseTip  = mix(vec3(0.15, 0.20, 0.34), vec3(0.24, 0.26, 0.44), strandTint);
+                    } else {
+                        // 奶霜粉紫绒毛（参考视频后半段温柔毛绒）
+                        baseRoot = vec3(0.32, 0.26, 0.33);
+                        baseTip  = mix(vec3(0.88, 0.80, 0.86), vec3(0.98, 0.92, 0.95), strandTint);
+                    }
+
+                    // 九宫占面模式下的领地染色
+                    if (vTileState.y > 0.5 && vTileState.y < 1.5) {
+                        baseRoot = mix(baseRoot, vec3(0.28, 0.03, 0.14), 0.75);
+                        baseTip  = mix(baseTip,  vec3(0.85, 0.22, 0.50), 0.65);
+                    } else if (vTileState.y > 1.5) {
+                        baseRoot = mix(baseRoot, vec3(0.02, 0.20, 0.28), 0.75);
+                        baseTip  = mix(baseTip,  vec3(0.18, 0.78, 0.90), 0.65);
+                    }
+
+                    // 获胜五连黄金绒毛高亮
+                    if (vTileState.z > 0.5) {
+                        baseRoot = vec3(0.45, 0.30, 0.02);
+                        baseTip  = vec3(1.00, 0.88, 0.25);
+                    }
+
+                    vec3 furColor = mix(baseRoot, baseTip, pow(vLayer, 0.78));
+
+                    // 如果落在 X 或 O 的植绒区域内，将绒毛染成鲜艳霓虹粉 / 电光青
+                    if (vTileState.x > 0.5) {
+                        float markMask = 1.0 - smoothstep(-0.04, 0.03, dMark);
+                        // 植绒图案周围压痕阴影（还原视频里色块嵌入毛绒的立体深度）
+                        float grooveAO = 1.0 - 0.52 * smoothstep(0.14, 0.0, abs(dMark)) * (1.0 - markMask * 0.65);
+                        furColor *= grooveAO;
+
+                        vec3 markRoot, markTip;
+                        if (vTileState.x < 1.5) {
+                            // X: 赛博玫粉 -> 蜜桃粉毛尖
+                            markRoot = vec3(0.48, 0.02, 0.22);
+                            markTip  = mix(vec3(1.0, 0.18, 0.55), vec3(1.0, 0.56, 0.76), strandTint);
+                        } else {
+                            // O: 深海电光青 -> 冰透青毛尖
+                            markRoot = vec3(0.0, 0.32, 0.45);
+                            markTip  = mix(vec3(0.0, 0.94, 1.0), vec3(0.62, 0.98, 1.0), strandTint);
+                        }
+                        vec3 markColor = mix(markRoot, markTip, pow(vLayer, 0.68));
+                        furColor = mix(furColor, markColor, markMask);
+                    }
+
+                    // 逐面轮换：当前锁定面边缘毛尖淡淡呼吸光晕提示
+                    if (uLockedFace >= 0.0 && abs(vFaceIdx - uLockedFace) < 0.2 && vTileState.z < 0.5) {
+                        float borderGlow = smoothstep(0.84, 1.0, rSq) * vLayer;
+                        float pulse = 0.65 + 0.35 * sin(uTime * 3.2);
+                        furColor += vec3(0.0, 0.55, 0.75) * borderGlow * pulse * 0.55;
+                    }
+
+                    // 最新一手落子外圈暖金绒毛提示
+                    if (vTileState.w > 0.5 && vTileState.z < 0.5) {
+                        float lastRing = smoothstep(0.80, 0.96, rSq) * vLayer;
+                        furColor += vec3(0.95, 0.75, 0.12) * lastRing * 0.65;
+                    }
+
+                    // 光照模型：毛根深邃环境光遮蔽(AO) + 漫反射 + 天鹅绒边缘背光散射(Rim Sheen)
+                    vec3 N = normalize(vWorldNormal);
+                    vec3 V = normalize(cameraPosition - vWorldPos);
+                    vec3 L = normalize(vec3(0.55, 0.85, 0.65));
+
+                    float ndotl = max(dot(N, L), 0.0);
+                    float diffuse = 0.52 + 0.48 * ndotl;
+
+                    // 绒毛根部遮蔽：越深越暗，越到毛尖越亮
+                    float rootAO = 0.22 + 0.78 * pow(vLayer, 0.62);
+
+                    // 丝绒逆光边缘光（让绒毛表面有一层柔软毛茸茸的光晕）
+                    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4);
+                    vec3 rimTint = vTileState.x > 0.5
+                        ? (vTileState.x < 1.5 ? vec3(1.0, 0.55, 0.80) : vec3(0.45, 0.98, 1.0))
+                        : (uThemeMode < 0.5 ? vec3(0.45, 0.68, 1.0) : vec3(1.0, 0.94, 0.98));
+                    vec3 rimLight = rimTint * fresnel * (0.35 + 0.65 * vLayer) * 0.75;
+
+                    // 拨毛高光：被拂动的毛尖折射出更亮的丝绒光泽
+                    vec3 brushSheen = rimTint * vBrushPress * vLayer * 0.28;
+
+                    vec3 finalColor = furColor * diffuse * rootAO + rimLight + brushSheen;
+                    gl_FragColor = vec4(finalColor, 1.0);
+                }
+            `,
+            side: THREE.FrontSide
+        });
+    }
+
+    function createInstancedFurMesh() {
+        const geo = createPlushSquircleGeometry();
+        const tex = createFurDataTexture();
+        const mat = createFurMaterial(tex);
+
+        const totalInstances = 54 * SHELL_COUNT;
+        const instMesh = new THREE.InstancedMesh(geo, mat, totalInstances);
+        instMesh.frustumCulled = false;
+
+        const layers = new Float32Array(totalInstances);
+        const states = new Float32Array(totalInstances * 4);
+        const faceIndices = new Float32Array(totalInstances);
+
+        const dummy = new THREE.Object3D();
+        const zAxis = new THREE.Vector3(0, 0, 1);
+
+        CubeTicTacToeEngine.TILES.forEach(tile => {
+            const normal = new THREE.Vector3(...tile.n);
+            const basePos = new THREE.Vector3(...tile.p).addScaledVector(normal, 0.50);
+            dummy.position.copy(basePos);
+            dummy.quaternion.setFromUnitVectors(zAxis, normal);
+            dummy.updateMatrix();
+
+            for (let l = 0; l < SHELL_COUNT; l++) {
+                const idx = tile.idx * SHELL_COUNT + l;
+                instMesh.setMatrixAt(idx, dummy.matrix);
+                layers[idx] = l / (SHELL_COUNT - 1);
+                faceIndices[idx] = tile.faceIdx;
+            }
+        });
+
+        instMesh.instanceMatrix.needsUpdate = true;
+
+        const attrLayer = new THREE.InstancedBufferAttribute(layers, 1);
+        const attrState = new THREE.InstancedBufferAttribute(states, 4);
+        const attrFace = new THREE.InstancedBufferAttribute(faceIndices, 1);
+        attrState.setUsage(THREE.DynamicDrawUsage);
+
+        geo.setAttribute('aLayer', attrLayer);
+        geo.setAttribute('aTileState', attrState);
+        geo.setAttribute('aFaceIdx', attrFace);
+
+        return { instMesh, mat, attrState, SHELL_COUNT };
+    }
+
+    return { createInstancedFurMesh, SHELL_COUNT };
+})();
+
 /* 3. 多指触控完全隔离的独立视区控制器 */
 class IndependentZoneController {
     constructor(zoneId, zoneEl, initialSpherical, onTapCallback) {
@@ -550,7 +931,7 @@ class IndependentZoneController {
         this.targetTheta = this.theta;
         this.targetPhi = this.phi;
 
-        this.seatRot = 0; // 0, 90, 180, 270
+        this.seatRot = 0;
         this.pointers = new Map();
         this.prevPinchDist = 0;
 
@@ -656,12 +1037,12 @@ class IndependentZoneController {
     }
 }
 
-/* 4. 3D 魔方井字棋双区对弈主控（原版规则 + 逐面轮换固定面） */
+/* 4. 3D 魔方井字棋双区对弈主控 */
 class DualZoneCubeGame {
     constructor() {
         this.sound = new TileAudio();
-        this.board = new Array(54).fill(0); // 0空, 1=X, 2=O
-        this.currentPlayer = 1; // 1=X先手, 2=O后手
+        this.board = new Array(54).fill(0);
+        this.currentPlayer = 1;
         this.rule = 'cross5';
         this.vsAI = false;
         this.humanPlayer = 1;
@@ -671,11 +1052,19 @@ class DualZoneCubeGame {
         this.toastTimer = null;
 
         // 逐面轮换（固定面）状态
-        this.faceLockMode = true;    // true = 每面下满9格后轮换开新面, false = 全魔方自由落子
-        this.lockedFace = null;      // 当前锁定的面 0..5；null 表示当前可任选新面
-        this.faceStarter = 1;        // 当前面（或下一面）的先手方: 1=X, 2=O
-        this.completedFacesCount = 0;// 已下满 9 格的面数
+        this.faceLockMode = true;
+        this.lockedFace = null;
+        this.faceStarter = 1;
+        this.completedFacesCount = 0;
         this.faceOwners = new Array(6).fill(0);
+        this.winTilesSet = new Set();
+
+        // 绒毛主题模式: 'dark' (暗夜黑绒) | 'cream' (奶霜粉绒) | 'classic' (经典方块)
+        this.furTheme = 'dark';
+        this.brushTarget = new THREE.Vector3(99, 99, 99);
+        this.brushPos = new THREE.Vector3(99, 99, 99);
+        this.brushVel = new THREE.Vector3(0, 0, 0);
+        this.brushStrength = 0;
 
         // 双区模式状态
         this.splitMode = true;
@@ -723,6 +1112,8 @@ class DualZoneCubeGame {
 
         this.initMaterials();
         this.buildCubeTiles();
+        this.initFurLayer();
+        this.bindFurHoverBrush();
         this.layoutZonesHUD();
         this.refreshBoardVisuals();
         this.updateUI();
@@ -736,6 +1127,9 @@ class DualZoneCubeGame {
     }
 
     initMaterials() {
+        this.matTileInvisibleHit = new THREE.MeshBasicMaterial({
+            transparent: true, opacity: 0.0, depthWrite: false
+        });
         this.matTileDefault = new THREE.MeshStandardMaterial({
             color: 0x0b101d, roughness: 0.32, metalness: 0.38,
             emissive: 0x040a17, emissiveIntensity: 0.75
@@ -763,16 +1157,15 @@ class DualZoneCubeGame {
 
     buildCubeTiles() {
         const coreGeo = new THREE.BoxGeometry(2.96, 2.96, 2.96);
-        const coreMat = new THREE.MeshStandardMaterial({ color: 0x020306, roughness: 0.9 });
+        const coreMat = new THREE.MeshStandardMaterial({ color: 0x020306, roughness: 0.95 });
         this.cubeGroup.add(new THREE.Mesh(coreGeo, coreMat));
 
         const cageGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(3.04, 3.04, 3.04));
-        const cageMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.42 });
+        const cageMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.26 });
         this.cubeGroup.add(new THREE.LineSegments(cageGeo, cageMat));
 
-        // 锁定面外框提示线
-        const lockFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.96, 2.96, 0.02));
-        this.lockedFaceFrameMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.7 });
+        const lockFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.98, 2.98, 0.02));
+        this.lockedFaceFrameMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.65 });
         this.lockedFaceFrame = new THREE.LineSegments(lockFrameGeo, this.lockedFaceFrameMat);
         this.lockedFaceFrame.visible = false;
         this.cubeGroup.add(this.lockedFaceFrame);
@@ -802,7 +1195,7 @@ class DualZoneCubeGame {
         const zAxis = new THREE.Vector3(0, 0, 1);
 
         CubeTicTacToeEngine.TILES.forEach(tile => {
-            const mesh = new THREE.Mesh(slabGeo, this.matTileDefault);
+            const mesh = new THREE.Mesh(slabGeo, this.matTileInvisibleHit);
             const normal = new THREE.Vector3(...tile.n);
             const pos = new THREE.Vector3(...tile.p).addScaledVector(normal, 0.5);
             mesh.position.copy(pos);
@@ -812,6 +1205,97 @@ class DualZoneCubeGame {
             this.cubeGroup.add(mesh);
             this.tileMeshes.push(mesh);
         });
+    }
+
+    initFurLayer() {
+        this.furObj = PlushFurSystem.createInstancedFurMesh();
+        this.cubeGroup.add(this.furObj.instMesh);
+    }
+
+    // 悬停或手指划过魔方表面时拨动绒毛
+    bindFurHoverBrush() {
+        window.addEventListener('pointermove', (e) => {
+            if (this.furTheme === 'classic') return;
+            const W = window.innerWidth;
+            const H = window.innerHeight;
+            let zoneId = 'left';
+            let vx = 0, vw = W;
+
+            if (this.splitMode && e.clientX >= W * 0.5) {
+                zoneId = 'right';
+                vx = W * 0.5;
+                vw = W * 0.5;
+            } else if (this.splitMode) {
+                vw = W * 0.5;
+            }
+
+            const ndc = new THREE.Vector2(
+                ((e.clientX - vx) / vw) * 2 - 1,
+                -(e.clientY / H) * 2 + 1
+            );
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(ndc, this.zones[zoneId].camera);
+            const hits = raycaster.intersectObjects(this.tileMeshes, false);
+            if (hits.length > 0) {
+                this.brushTarget.copy(hits[0].point);
+                this.brushStrength = 1.0;
+            }
+        }, { passive: true });
+    }
+
+    syncFurInstanceStates() {
+        if (!this.furObj) return;
+        const arr = this.furObj.attrState.array;
+        const shells = this.furObj.SHELL_COUNT;
+        const lastIdx = this.history.length > 0 ? this.history[this.history.length - 1].tileIdx : -1;
+        const isFace3 = this.rule === 'face3';
+
+        for (let t = 0; t < 54; t++) {
+            const mark = this.board[t];
+            const fIdx = CubeTicTacToeEngine.TILES[t].faceIdx;
+            const fOwner = isFace3 ? this.faceOwners[fIdx] : 0;
+            const isWin = this.winTilesSet.has(t) ? 1.0 : 0.0;
+            const isLast = (t === lastIdx) ? 1.0 : 0.0;
+
+            for (let l = 0; l < shells; l++) {
+                const base = (t * shells + l) * 4;
+                arr[base + 0] = mark;
+                arr[base + 1] = fOwner;
+                arr[base + 2] = isWin;
+                arr[base + 3] = isLast;
+            }
+        }
+        this.furObj.attrState.needsUpdate = true;
+
+        if (this.furTheme !== 'classic') {
+            this.furObj.mat.uniforms.uLockedFace.value =
+                (this.faceLockMode && this.lockedFace !== null && !this.gameOver) ? this.lockedFace : -1.0;
+        }
+    }
+
+    cycleFurTheme() {
+        const order = ['dark', 'cream', 'classic'];
+        const nextIdx = (order.indexOf(this.furTheme) + 1) % order.length;
+        this.furTheme = order[nextIdx];
+
+        const btn = document.getElementById('btn-fur');
+        if (this.furTheme === 'dark') {
+            btn.textContent = '🧸 绒毛: 暗夜';
+            btn.className = 'plush-btn';
+            this.furObj.mat.uniforms.uThemeMode.value = 0.0;
+            this.showToast('已切换为【暗夜黑绒】主题（滑动可拨动绒毛）');
+        } else if (this.furTheme === 'cream') {
+            btn.textContent = '🧸 绒毛: 奶霜';
+            btn.className = 'plush-btn';
+            this.furObj.mat.uniforms.uThemeMode.value = 1.0;
+            this.showToast('已切换为【奶霜粉绒】主题');
+        } else {
+            btn.textContent = '🧊 经典方块';
+            btn.className = '';
+            this.showToast('已切换为【经典方块】材质');
+        }
+
+        this.refreshBoardVisuals();
     }
 
     createMarkMesh(player, tile) {
@@ -833,6 +1317,7 @@ class DualZoneCubeGame {
 
         group.position.copy(pos);
         group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        group.visible = (this.furTheme === 'classic');
         return group;
     }
 
@@ -850,6 +1335,7 @@ class DualZoneCubeGame {
         const normal = new THREE.Vector3(...tile.n);
         frame.position.copy(new THREE.Vector3(...tile.p)).addScaledVector(normal, 0.55);
         frame.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        frame.visible = (this.furTheme === 'classic');
 
         this.cubeGroup.add(frame);
         this.lastBadge = frame;
@@ -863,33 +1349,54 @@ class DualZoneCubeGame {
         this.pulseTimer = setTimeout(() => {
             if (this.lockedFaceFrameMat) {
                 this.lockedFaceFrameMat.color.setHex(0x00f3ff);
-                this.lockedFaceFrameMat.opacity = 0.7;
+                this.lockedFaceFrameMat.opacity = 0.65;
             }
         }, 420);
     }
 
     refreshBoardVisuals() {
+        const isPlush = this.furTheme !== 'classic';
         const isFace3 = this.rule === 'face3';
+
+        if (this.furObj) {
+            this.furObj.instMesh.visible = isPlush;
+        }
+
         CubeTicTacToeEngine.TILES.forEach(t => {
-            if (isFace3 && this.faceOwners[t.faceIdx] === 1) {
+            if (isPlush) {
+                this.tileMeshes[t.idx].material = this.matTileInvisibleHit;
+            } else if (this.winTilesSet.has(t.idx)) {
+                this.tileMeshes[t.idx].material = this.matTileHighlight;
+            } else if (isFace3 && this.faceOwners[t.faceIdx] === 1) {
                 this.tileMeshes[t.idx].material = this.matTileCapturedX;
             } else if (isFace3 && this.faceOwners[t.faceIdx] === 2) {
                 this.tileMeshes[t.idx].material = this.matTileCapturedO;
             } else {
                 this.tileMeshes[t.idx].material = this.matTileDefault;
             }
+
+            if (this.markMeshes[t.idx]) {
+                this.markMeshes[t.idx].visible = !isPlush;
+            }
         });
+
+        if (this.lastBadge) {
+            this.lastBadge.visible = !isPlush;
+        }
 
         const showFrame = this.faceLockMode && this.lockedFace !== null && !this.gameOver;
         if (showFrame) {
             const face = CubeTicTacToeEngine.FACES[this.lockedFace];
             const normal = new THREE.Vector3(...face.n);
-            this.lockedFaceFrame.position.copy(normal).multiplyScalar(1.552);
+            const offset = isPlush ? 1.655 : 1.552;
+            this.lockedFaceFrame.position.copy(normal).multiplyScalar(offset);
             this.lockedFaceFrame.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
             this.lockedFaceFrame.visible = true;
         } else {
             this.lockedFaceFrame.visible = false;
         }
+
+        this.syncFurInstanceStates();
     }
 
     showToast(msg, ms = 1900) {
@@ -999,6 +1506,10 @@ class DualZoneCubeGame {
         this.cubeGroup.add(mark);
         this.markMeshes[tileIdx] = mark;
 
+        // 落子时在落点触发一次轻柔按压拨毛涟漪
+        this.brushTarget.set(...tile.p).addScaledVector(new THREE.Vector3(...tile.n), 0.52);
+        this.brushStrength = 1.0;
+
         this.updateLastMoveRing(tile);
         this.sound.play(this.currentPlayer === 2);
 
@@ -1077,7 +1588,6 @@ class DualZoneCubeGame {
             const winLine = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, p);
             if (winLine) {
                 this.lockedFace = null;
-                this.refreshBoardVisuals();
                 this.highlightTiles(winLine);
                 this.finishGame(`${pName}获胜！`, '直线或斜线已成功连成 5 格');
                 return true;
@@ -1087,7 +1597,6 @@ class DualZoneCubeGame {
                 const badLine = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[f], this.board, p);
                 if (badLine) {
                     this.lockedFace = null;
-                    this.refreshBoardVisuals();
                     this.highlightTiles(badLine);
                     this.finishGame(`${oppName}获胜！`, `${pName}先连成 3 格，触发“谁先连成谁输”！`);
                     return true;
@@ -1115,21 +1624,21 @@ class DualZoneCubeGame {
     }
 
     highlightTiles(indices) {
-        indices.forEach(idx => {
-            this.tileMeshes[idx].material = this.matTileHighlight;
-        });
+        this.winTilesSet = new Set(indices);
+        this.refreshBoardVisuals();
     }
 
     finishGame(title, sub) {
         this.gameOver = true;
         if (this.lockedFaceFrame) this.lockedFaceFrame.visible = false;
+        this.syncFurInstanceStates();
         document.getElementById('win-title').textContent = title;
         document.getElementById('win-sub').textContent = sub;
         document.getElementById('win-modal').classList.add('show');
         this.updateUI();
     }
 
-    /* AI 搜索逻辑（与原版一致，兼容锁定面约束） */
+    /* AI 搜索逻辑 */
     evaluateCross5Board(board, aiP, huP) {
         let score = 0, aiOpen3 = 0, huOpen3 = 0;
         const lines = CubeTicTacToeEngine.CROSS5_LINES;
@@ -1490,6 +1999,7 @@ class DualZoneCubeGame {
         if (this.history.length === 0) return;
         this.hideModal();
         this.gameOver = false;
+        this.winTilesSet.clear();
 
         const popOneMove = () => {
             const last = this.history.pop();
@@ -1550,13 +2060,13 @@ class DualZoneCubeGame {
         this.lockedFace = null;
         this.completedFacesCount = 0;
         this.faceOwners.fill(0);
+        this.winTilesSet.clear();
 
         for (let i = 0; i < 54; i++) {
             if (this.markMeshes[i]) {
                 this.cubeGroup.remove(this.markMeshes[i]);
                 this.markMeshes[i] = null;
             }
-            this.tileMeshes[i].material = this.matTileDefault;
         }
         this.updateLastMoveRing(null);
         this.refreshBoardVisuals();
@@ -1671,7 +2181,7 @@ class DualZoneCubeGame {
             : (this.faceLockMode ? '待开启新面' : '无');
 
         lines.push(`=== 3D魔方井字棋 位置与连线诊断日志 ===`);
-        lines.push(`当前规则: ${this.rule} | 模式: ${modeDesc} | 双区模式: ${this.splitMode} | 总步数: ${this.history.length} | 游戏结束: ${this.gameOver} | 判胜路径总数: ${CubeTicTacToeEngine.CROSS5_LINES.length}`);
+        lines.push(`当前规则: ${this.rule} | 模式: ${modeDesc} | 主题: ${this.furTheme} | 双区模式: ${this.splitMode} | 总步数: ${this.history.length} | 游戏结束: ${this.gameOver}`);
         lines.push(`当前轮换先手方: ${starterDesc} | 当前锁定面: ${curLockDesc} | 已满面数: ${this.completedFacesCount}/6`);
         lines.push('');
         lines.push('【1. 落子顺序记录】');
@@ -1751,6 +2261,22 @@ class DualZoneCubeGame {
 
     animate() {
         requestAnimationFrame(() => this.animate());
+
+        // 更新绒毛微风时间与指尖拨毛弹簧阻尼
+        if (this.furObj && this.furTheme !== 'classic') {
+            const u = this.furObj.mat.uniforms;
+            u.uTime.value = performance.now() * 0.001;
+
+            const prevPos = this.brushPos.clone();
+            this.brushPos.lerp(this.brushTarget, 0.22);
+            const deltaVel = this.brushPos.clone().sub(prevPos);
+            this.brushVel.lerp(deltaVel, 0.35);
+            this.brushStrength *= 0.94;
+
+            u.uBrushPos.value.copy(this.brushPos);
+            u.uBrushVel.value.copy(this.brushVel);
+            u.uBrushStrength.value = this.brushStrength;
+        }
 
         const W = window.innerWidth;
         const H = window.innerHeight;
