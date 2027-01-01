@@ -188,12 +188,13 @@
             text-align: center;
             box-shadow: 0 0 42px rgba(0, 243, 255, 0.35), 0 0 70px rgba(255, 42, 133, 0.2);
             min-width: 270px;
+            max-width: 90vw;
         }
         .win-card h2 {
             margin: 0 0 8px 0; font-size: 25px; color: #00f3ff;
             text-shadow: 0 0 14px rgba(0, 243, 255, 0.75); letter-spacing: 2px;
         }
-        .win-card p { margin: 0 0 18px 0; font-size: 13px; color: #bae6fd; }
+        .win-card p { margin: 0 0 18px 0; font-size: 13px; color: #bae6fd; line-height: 1.5; }
         .win-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
         .win-actions button.primary {
             background: linear-gradient(135deg, #00f3ff, #0284c7);
@@ -259,10 +260,10 @@
             <button id="rule-face3" onclick="game.setRule('face3')">九宫占面（占3面赢）</button>
             <button id="btn-facelock" class="active-btn" onclick="game.toggleFaceLockMode()">🔒 逐面轮换</button>
         </div>
-        <div id="face-status-bar">逐面轮换｜第 1 面未定：X 方直接点击任意面落子即锁定该面</div>
+        <div id="face-status-bar">逐面轮换｜第 1/6 面未定：X 方直接点击任意面落子即锁定该面</div>
     </div>
 
-    <!-- 左视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
+    <!-- 左视区 -->
     <div id="zone-left" class="touch-zone">
         <div class="zone-hud" id="hud-left">
             <div class="zone-top-row">
@@ -281,7 +282,6 @@
                     </div>
                     <span class="turn-tag">落子</span>
                 </div>
-                <!-- 单区模式下在底部右侧同步显示另一方状态 -->
                 <div class="player-pill" id="pill-single-other" style="display:none;">
                     <span class="mark-icon o" id="icon-single-other">O</span>
                     <div>
@@ -294,7 +294,7 @@
         </div>
     </div>
 
-    <!-- 右视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
+    <!-- 右视区 -->
     <div id="zone-right" class="touch-zone">
         <div class="zone-hud" id="hud-right">
             <div class="zone-top-row">
@@ -377,7 +377,7 @@ class TileAudio {
     }
 }
 
-/* 2. 54 格三维魔方表面网格与直线/斜线拓扑引擎 */
+/* 2. 54 格三维魔方表面网格与严格共棱跨面直线拓扑引擎 */
 const CubeTicTacToeEngine = (() => {
     const TILES = [];
     const KEY_TO_IDX = new Map();
@@ -416,7 +416,7 @@ const CubeTicTacToeEngine = (() => {
         return KEY_TO_IDX.get(`${p[0]},${p[1]},${p[2]}|${n[0]},${n[1]},${n[2]}`);
     }
 
-    // 单面 3 连线（用于反向三连 & 九宫占面）
+    // 单面 3 连线（含横、竖、单面内对角线，用于反向三连 & 九宫占面）
     const FACE_LINES = FACES.map((_, fIdx) => {
         const faceTiles = TILES.filter(t => t.faceIdx === fIdx);
         const lines = [];
@@ -447,11 +447,11 @@ const CubeTicTacToeEngine = (() => {
         return lines;
     });
 
-    // 跨面 5 连线（直线 + 45°斜线）
+    // 跨面 5 连线：严格追踪相邻两格共享完整棱边的 108 条跨面直线（含跨2面3+2/2+3及跨3面1+3+1绕到背面）
     const CROSS5_LINES = [];
     const CROSS5_SET = new Set();
 
-    function traceFiveTiles(startTile, v0) {
+    function traceFiveStraightTiles(startTile, v0) {
         const path = [startTile.idx];
         let p = startTile.p.slice();
         let n = startTile.n.slice();
@@ -510,9 +510,9 @@ const CubeTicTacToeEngine = (() => {
         for (let dx = -1; dx <= 1; dx++) {
             for (let dy = -1; dy <= 1; dy++) {
                 for (let dz = -1; dz <= 1; dz++) {
-                    if (dx === 0 && dy === 0 && dz === 0) continue;
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) !== 1) continue;
                     if (dx * tile.n[0] + dy * tile.n[1] + dz * tile.n[2] !== 0) continue;
-                    traceFiveTiles(tile, [dx, dy, dz]);
+                    traceFiveStraightTiles(tile, [dx, dy, dz]);
                 }
             }
         }
@@ -557,7 +557,7 @@ class IndependentZoneController {
         this.targetTheta = this.theta;
         this.targetPhi = this.phi;
 
-        this.seatRot = 0; // 0, 90, 180, 270
+        this.seatRot = 0;
         this.pointers = new Map();
         this.prevPinchDist = 0;
 
@@ -663,32 +663,32 @@ class IndependentZoneController {
     }
 }
 
-/* 4. 3D 魔方井字棋双区对弈主控（逐面下满9格轮换先手开新面） */
+/* 4. 3D 魔方井字棋双区对弈主控 */
 class DualZoneCubeGame {
     constructor() {
         this.sound = new TileAudio();
-        this.board = new Array(54).fill(0); // 0空, 1=X, 2=O
-        this.currentPlayer = 1; // 1=X先手, 2=O后手
+        this.board = new Array(54).fill(0);
+        this.currentPlayer = 1;
         this.rule = 'cross5';
         this.vsAI = false;
         this.humanPlayer = 1;
-        this.aiDifficulty = 'normal'; // 'normal'普通 | 'aggressive'激进
+        this.aiDifficulty = 'normal';
         this.history = [];
         this.gameOver = false;
         this.aiTimer = null;
         this.toastTimer = null;
 
         // 逐面轮换核心状态
-        this.faceLockMode = true;    // true = 逐面下满9格后轮换开新面, false = 自由落子
-        this.lockedFace = null;      // 当前正在下满9格的面索引 0..5；null 表示当前待开启新面
-        this.faceStarter = 1;        // 当前面（或即将开启的下一面）的先手方: 1=X, 2=O
-        this.completedFacesCount = 0;// 已下满 9 格的面数 (0..6)
-        this.faceOwners = new Array(6).fill(0); // 记录九宫占面模式下先占领该面的玩家
+        this.faceLockMode = true;
+        this.lockedFace = null;
+        this.faceStarter = 1;
+        this.completedFacesCount = 0;
+        this.faceOwners = new Array(6).fill(0);
 
         // 双区模式状态
-        this.splitMode = true;       // true = 左右双区独立视角, false = 单区共享
-        this.leftPlayer = 1;         // 左区归属玩家: 1=X, 2=O
-        this.seatPresetIndex = 0;    // 0: 并排(0°/0°), 1: 两端对坐(90°/270°), 2: 上下倒置(0°/180°)
+        this.splitMode = true;
+        this.leftPlayer = 1;
+        this.seatPresetIndex = 0;
 
         const canvas = document.getElementById('gl-canvas');
         this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -711,6 +711,8 @@ class DualZoneCubeGame {
         this.tileMeshes = [];
         this.markMeshes = new Array(54).fill(null);
         this.lastBadge = null;
+        this.winHighlightGroup = new THREE.Group();
+        this.cubeGroup.add(this.winHighlightGroup);
         this.lockedFaceFrame = null;
         this.pulseTimer = null;
 
@@ -744,15 +746,13 @@ class DualZoneCubeGame {
     }
 
     initMaterials() {
-        // 暗夜黑曜石赛博方块（所有未落子格子始终保持纯粹暗黑底色，不染蓝色）
         this.matTileDefault = new THREE.MeshStandardMaterial({
             color: 0x0b101d, roughness: 0.32, metalness: 0.38,
             emissive: 0x040a17, emissiveIntensity: 0.75
         });
-        // 获胜连线高亮方块（赛博电光金）
         this.matTileHighlight = new THREE.MeshStandardMaterial({
             color: 0xfacc15, roughness: 0.25, metalness: 0.2,
-            emissive: 0xeab308, emissiveIntensity: 0.65
+            emissive: 0xeab308, emissiveIntensity: 0.75
         });
         this.matTileCapturedX = new THREE.MeshStandardMaterial({
             color: 0x2b0818, roughness: 0.35, emissive: 0xff2a85, emissiveIntensity: 0.28
@@ -761,7 +761,6 @@ class DualZoneCubeGame {
             color: 0x062433, roughness: 0.35, emissive: 0x00f3ff, emissiveIntensity: 0.28
         });
 
-        // 霓虹全息 X（赛博品红）与 O（电光青）
         this.matMarkX = new THREE.MeshStandardMaterial({
             color: 0xff2a85, roughness: 0.2, metalness: 0.15,
             emissive: 0xff0066, emissiveIntensity: 0.85
@@ -781,14 +780,12 @@ class DualZoneCubeGame {
         const cageMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.38 });
         this.cubeGroup.add(new THREE.LineSegments(cageGeo, cageMat));
 
-        // 细线外框：仅在误点其他面时轻闪提示当前正在填满的 9 格面，不改变方块颜色
         const lockFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.96, 2.96, 0.02));
         this.lockedFaceFrameMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.65 });
         this.lockedFaceFrame = new THREE.LineSegments(lockFrameGeo, this.lockedFaceFrameMat);
         this.lockedFaceFrame.visible = false;
         this.cubeGroup.add(this.lockedFaceFrame);
 
-        // 纯黑OLED虚空中的稀疏赛博霓虹微粒
         const pCount = 120;
         const pPos = new Float32Array(pCount * 3);
         const pCol = new Float32Array(pCount * 3);
@@ -867,6 +864,12 @@ class DualZoneCubeGame {
         this.lastBadge = frame;
     }
 
+    clearWinHighlights() {
+        while (this.winHighlightGroup.children.length > 0) {
+            this.winHighlightGroup.remove(this.winHighlightGroup.children[0]);
+        }
+    }
+
     pulseLockedFrame() {
         if (!this.lockedFaceFrame || !this.lockedFaceFrame.visible) return;
         this.lockedFaceFrameMat.color.setHex(0xfacc15);
@@ -942,7 +945,6 @@ class DualZoneCubeGame {
         if (this.gameOver) return;
         if (this.vsAI && this.currentPlayer !== this.humanPlayer) return;
 
-        // 双区模式下，校验点击的是否是当前回合玩家的专属半区
         if (this.splitMode && !this.vsAI) {
             const zoneOwner = zoneId === 'left' ? this.leftPlayer : (this.leftPlayer === 1 ? 2 : 1);
             if (zoneOwner !== this.currentPlayer) {
@@ -971,7 +973,6 @@ class DualZoneCubeGame {
         const tileIdx = hits[0].object.userData.tileIdx;
         const tile = CubeTicTacToeEngine.TILES[tileIdx];
 
-        // 逐面轮换模式：如果当前有锁定面且未下满 9 格，必须落在这个面上
         if (this.faceLockMode && this.lockedFace !== null && tile.faceIdx !== this.lockedFace) {
             const lockedName = CubeTicTacToeEngine.FACES[this.lockedFace].name;
             const leftOnFace = this.getFaceEmptyCount(this.lockedFace);
@@ -989,7 +990,6 @@ class DualZoneCubeGame {
         const tile = CubeTicTacToeEngine.TILES[tileIdx];
         if (this.faceLockMode && this.lockedFace !== null && tile.faceIdx !== this.lockedFace) return;
 
-        // 如果当前没有锁定面（刚开局或上一面刚下满 9 格），直接落子即自动锁定该面
         let justOpenedNewFace = false;
         if (this.faceLockMode && this.lockedFace === null) {
             this.lockedFace = tile.faceIdx;
@@ -998,7 +998,7 @@ class DualZoneCubeGame {
         }
 
         const emptyBefore = this.getFaceEmptyCount(tile.faceIdx);
-        const faceMoveNum = 10 - emptyBefore; // 本面第 1..9 手
+        const faceMoveNum = 10 - emptyBefore;
 
         this.board[tileIdx] = this.currentPlayer;
         this.history.push({
@@ -1018,12 +1018,10 @@ class DualZoneCubeGame {
         this.sound.play(this.currentPlayer === 2);
 
         if (this.evaluateBoardState()) {
-            this.refreshBoardVisuals();
             return;
         }
 
         if (!this.faceLockMode) {
-            // 自由落子模式
             this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
             this.refreshBoardVisuals();
             this.updateUI();
@@ -1039,7 +1037,6 @@ class DualZoneCubeGame {
         const faceName = CubeTicTacToeEngine.FACES[this.lockedFace].name;
 
         if (emptyAfter > 0) {
-            // 当前面尚未下满 9 颗，继续在这个面里交替落子
             if (justOpenedNewFace) {
                 const actorName = this.getShortPlayerName(this.currentPlayer);
                 if (openedByAI) {
@@ -1058,7 +1055,6 @@ class DualZoneCubeGame {
                 this.aiTimer = setTimeout(() => this.performAIMove(), 280);
             }
         } else {
-            // 当前面 9 个棋子全部落定！轮换到另一方开启下一个新面
             this.completedFacesCount++;
             this.lockedFace = null;
             this.faceStarter = this.faceStarter === 1 ? 2 : 1;
@@ -1100,7 +1096,8 @@ class DualZoneCubeGame {
                 this.lockedFace = null;
                 this.refreshBoardVisuals();
                 this.highlightTiles(winLine);
-                this.finishGame(`${pName}获胜！`, '直线或斜线已成功连成 5 格');
+                const pathDesc = winLine.map(idx => CubeTicTacToeEngine.TILES[idx].label).join(' → ');
+                this.finishGame(`${pName}获胜！`, `已连成跨面五连直线：${pathDesc}`);
                 return true;
             }
         } else if (this.rule === 'misere3') {
@@ -1128,6 +1125,7 @@ class DualZoneCubeGame {
         }
 
         if (this.history.length === 54) {
+            this.refreshBoardVisuals();
             this.finishGame('平局！', '54 个方块全部填满');
             return true;
         }
@@ -1135,8 +1133,18 @@ class DualZoneCubeGame {
     }
 
     highlightTiles(indices) {
+        this.clearWinHighlights();
+        const frameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.90, 0.90, 0.03));
+        const frameMat = new THREE.LineBasicMaterial({ color: 0xfef08a });
+
         indices.forEach(idx => {
             this.tileMeshes[idx].material = this.matTileHighlight;
+            const tile = CubeTicTacToeEngine.TILES[idx];
+            const normal = new THREE.Vector3(...tile.n);
+            const ring = new THREE.LineSegments(frameGeo, frameMat);
+            ring.position.copy(new THREE.Vector3(...tile.p)).addScaledVector(normal, 0.56);
+            ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+            this.winHighlightGroup.add(ring);
         });
     }
 
@@ -1246,7 +1254,6 @@ class DualZoneCubeGame {
         }
     }
 
-    // AI 自动挑选下一个可用面，并直接落第一颗子
     performAIOpenNewFace() {
         const aiP = this.humanPlayer === 1 ? 2 : 1;
         const huP = this.humanPlayer;
@@ -1260,7 +1267,6 @@ class DualZoneCubeGame {
 
         const isAggressive = this.aiDifficulty === 'aggressive';
 
-        // 开局第一手随机挑一个中心格，自然生动
         if (this.history.length === 0) {
             const fIdx = validFaces[Math.floor(Math.random() * validFaces.length)];
             this.placeMark(fIdx * 9 + 4, true);
@@ -1277,7 +1283,6 @@ class DualZoneCubeGame {
             }
 
             if (this.rule === 'cross5') {
-                // 优先检查能否在该面直接 5 连制胜
                 for (const idx of faceEmpty) {
                     this.board[idx] = aiP;
                     if (CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, aiP)) {
@@ -1288,14 +1293,13 @@ class DualZoneCubeGame {
                     this.board[idx] = 0;
                 }
 
-                // 评估在该面开启 9 格对决后的收益
                 const cands = this.getCross5Candidates(this.board, aiP, huP, isAggressive ? 5 : 3, fIdx);
                 for (const idx of cands) {
                     this.board[idx] = aiP;
                     let val = isAggressive
                         ? this.alphaBetaCross5(this.board, 1, -Infinity, Infinity, false, aiP, huP, fIdx)
                         : this.evaluateCross5Board(this.board, aiP, huP);
-                    if (idx % 9 === 4) val += 180; // 优先占该面中心
+                    if (idx % 9 === 4) val += 180;
                     val += Math.random() * (isAggressive ? 45 : 650);
                     this.board[idx] = 0;
                     if (val > bestScore) {
@@ -1304,7 +1308,6 @@ class DualZoneCubeGame {
                     }
                 }
             } else if (this.rule === 'misere3') {
-                // 反向三连：挑最不容易自爆、且给对手压力最大的面（优先边中格，避开中心）
                 for (const idx of faceEmpty) {
                     this.board[idx] = aiP;
                     const bad = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[fIdx], this.board, aiP);
@@ -1318,7 +1321,6 @@ class DualZoneCubeGame {
                     }
                 }
             } else if (this.rule === 'face3') {
-                // 九宫占面：先手开新面占中心格极易拿下整面，优先选未被占领的面
                 const alreadyOwned = this.faceOwners[fIdx] !== 0;
                 for (const idx of faceEmpty) {
                     let val = alreadyOwned ? -1000 : 500;
@@ -1336,7 +1338,6 @@ class DualZoneCubeGame {
         this.placeMark(bestTile, true);
     }
 
-    // AI 在当前面（或自由模式）内落子
     performAIMove() {
         const aiP = this.humanPlayer === 1 ? 2 : 1;
         const huP = this.humanPlayer;
@@ -1366,14 +1367,12 @@ class DualZoneCubeGame {
                 this.placeMark(pool[Math.floor(Math.random() * pool.length)]);
                 return;
             }
-            // 1. 有直接五连胜手必走
             for (const idx of empty) {
                 this.board[idx] = aiP;
                 const win = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, aiP);
                 this.board[idx] = 0;
                 if (win) { this.placeMark(idx); return; }
             }
-            // 2. 堵截对手直接五连（激进100%堵，普通80%堵）
             if (isAggressive || Math.random() < 0.8) {
                 for (const idx of empty) {
                     this.board[idx] = huP;
@@ -1556,6 +1555,7 @@ class DualZoneCubeGame {
         clearTimeout(this.aiTimer);
         if (this.history.length === 0) return;
         this.hideModal();
+        this.clearWinHighlights();
         this.gameOver = false;
 
         const popOneMove = () => {
@@ -1569,7 +1569,6 @@ class DualZoneCubeGame {
             if (last.faceLockMode) {
                 this.faceLockMode = true;
                 this.faceStarter = last.faceStarter;
-                // 若退回的是该面的第 1 手，则该面恢复为未锁定状态，允许重选任意新面
                 this.lockedFace = last.faceMoveNum > 1 ? last.lockedFace : null;
             } else {
                 this.faceLockMode = false;
@@ -1582,7 +1581,6 @@ class DualZoneCubeGame {
 
         popOneMove();
 
-        // 人机模式下，连续退回直到轮到人类行动
         if (this.vsAI) {
             while (this.history.length > 0 && this.currentPlayer !== this.humanPlayer) {
                 popOneMove();
@@ -1593,7 +1591,6 @@ class DualZoneCubeGame {
             }
         }
 
-        // 重新统计已完成面数与九宫占面归属
         let done = 0;
         for (let f = 0; f < 6; f++) {
             if (this.getFaceEmptyCount(f) === 0) done++;
@@ -1612,6 +1609,7 @@ class DualZoneCubeGame {
     reset() {
         clearTimeout(this.aiTimer);
         this.hideModal();
+        this.clearWinHighlights();
         this.board.fill(0);
         this.history = [];
         this.gameOver = false;
@@ -1733,7 +1731,7 @@ class DualZoneCubeGame {
         document.getElementById('win-modal').classList.remove('show');
     }
 
-    /* 诊断日志（含每手的锁定面、面内进度与本面先手方） */
+    /* 诊断日志 */
     buildDiagnosticReport() {
         const lines = [];
         const modeDesc = this.faceLockMode ? '逐面轮换(每面下满9格换面)' : '自由落子';
@@ -1745,7 +1743,7 @@ class DualZoneCubeGame {
 
         lines.push(`=== 3D魔方井字棋 位置、逐面轮换与连线诊断日志 ===`);
         lines.push(`规则: ${this.rule} | 模式: ${modeDesc}${diffDesc} | 双区: ${this.splitMode} | 总步数: ${this.history.length} | 结束: ${this.gameOver}`);
-        lines.push(`当前轮换先手方: ${starterDesc} | 当前锁定面: ${curLockDesc} | 已满面数: ${this.completedFacesCount}/6`);
+        lines.push(`当前轮换先手方: ${starterDesc} | 当前锁定面: ${curLockDesc} | 已满面数: ${this.completedFacesCount}/6 | 跨面直线总数: ${CubeTicTacToeEngine.CROSS5_LINES.length}`);
         lines.push('');
         lines.push('【1. 落子顺序、锁定面与轮换先手方记录】');
         if (this.history.length === 0) {
@@ -1772,7 +1770,7 @@ class DualZoneCubeGame {
         const oTiles = CubeTicTacToeEngine.TILES.filter(t => this.board[t.idx] === 2);
         lines.push(oTiles.length ? oTiles.map(t => `${t.label}[idx=${t.idx}, p=(${t.p.join(',')})]`).join(' ; ') : '(无)');
         lines.push('');
-        lines.push('【4. 跨面五连检测结果（命中 >=3 颗同色的路线）】');
+        lines.push('【4. 跨面五连检测结果（命中 >=3 颗同色的直线）】');
         let foundAny = false;
         for (const p of [1, 2]) {
             const mark = p === 1 ? 'X' : 'O';
