@@ -121,7 +121,7 @@
             box-shadow: 0 0 22px rgba(0, 243, 255, 0.14);
         }
 
-        /* 当前面进度提示条 */
+        /* 当前锁定面状态条 */
         #face-status-bar {
             pointer-events: none;
             background: rgba(3, 7, 16, 0.92);
@@ -153,12 +153,6 @@
             border-color: #80f9ff;
             box-shadow: 0 0 14px rgba(0, 243, 255, 0.55);
         }
-        button.warn-btn {
-            background: linear-gradient(135deg, #ff2a85, #be123c);
-            color: #ffffff;
-            border-color: #fda4af;
-            box-shadow: 0 0 14px rgba(255, 42, 133, 0.55);
-        }
 
         /* 底部短暂提示浮标 */
         #toast {
@@ -188,13 +182,12 @@
             text-align: center;
             box-shadow: 0 0 42px rgba(0, 243, 255, 0.35), 0 0 70px rgba(255, 42, 133, 0.2);
             min-width: 270px;
-            max-width: 90vw;
         }
         .win-card h2 {
             margin: 0 0 8px 0; font-size: 25px; color: #00f3ff;
             text-shadow: 0 0 14px rgba(0, 243, 255, 0.75); letter-spacing: 2px;
         }
-        .win-card p { margin: 0 0 18px 0; font-size: 13px; color: #bae6fd; line-height: 1.5; }
+        .win-card p { margin: 0 0 18px 0; font-size: 13px; color: #bae6fd; }
         .win-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
         .win-actions button.primary {
             background: linear-gradient(135deg, #00f3ff, #0284c7);
@@ -216,7 +209,7 @@
             border: 1.5px solid #38bdf8;
             border-radius: 16px;
             padding: 16px;
-            width: 100%; max-width: 580px;
+            width: 100%; max-width: 560px;
             max-height: 82vh;
             display: flex; flex-direction: column; gap: 10px;
             box-shadow: 0 18px 50px rgba(0, 0, 0, 0.85);
@@ -226,7 +219,7 @@
             font-size: 15px; font-weight: bold; color: #7dd3fc;
         }
         #log-output {
-            width: 100%; height: 310px;
+            width: 100%; height: 300px;
             background: #0b0f19; color: #e2e8f0;
             border: 1px solid #334155; border-radius: 10px;
             padding: 10px; font-family: monospace; font-size: 12px;
@@ -250,7 +243,6 @@
             <button id="btn-seat-preset" onclick="game.cycleSeatPreset()">🧭 座向: 并排同向</button>
             <button id="btn-ai" onclick="game.toggleAI()">👥 双人对战</button>
             <button id="btn-first" style="display:none;" onclick="game.toggleFirstPlayer()">🎯 我先手</button>
-            <button id="btn-diff" style="display:none;" onclick="game.toggleAIDifficulty()">🧠 难度: 普通</button>
             <button onclick="game.toggleLogModal()">📋 日志</button>
             <button id="btn-sound" onclick="game.toggleSound()">🔊 音效</button>
         </div>
@@ -263,7 +255,7 @@
         <div id="face-status-bar">逐面轮换｜第 1/6 面未定：X 方直接点击任意面落子即锁定该面</div>
     </div>
 
-    <!-- 左视区 -->
+    <!-- 左视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
     <div id="zone-left" class="touch-zone">
         <div class="zone-hud" id="hud-left">
             <div class="zone-top-row">
@@ -282,6 +274,7 @@
                     </div>
                     <span class="turn-tag">落子</span>
                 </div>
+                <!-- 单区模式下在底部右侧同步显示另一方状态 -->
                 <div class="player-pill" id="pill-single-other" style="display:none;">
                     <span class="mark-icon o" id="icon-single-other">O</span>
                     <div>
@@ -294,7 +287,7 @@
         </div>
     </div>
 
-    <!-- 右视区 -->
+    <!-- 右视区（支持独立多指触控旋转/缩放/落子与独立座向旋转） -->
     <div id="zone-right" class="touch-zone">
         <div class="zone-hud" id="hud-right">
             <div class="zone-top-row">
@@ -336,7 +329,7 @@
     <div id="log-modal" onclick="if(event.target===this) game.toggleLogModal()">
         <div class="log-card">
             <div class="log-header">
-                <span>📋 3D 魔方落子、锁面与连线诊断日志</span>
+                <span>📋 3D 魔方落子与连线诊断日志</span>
                 <button style="padding:4px 10px;" onclick="game.toggleLogModal()">✕ 关闭</button>
             </div>
             <textarea id="log-output" readonly></textarea>
@@ -377,7 +370,7 @@ class TileAudio {
     }
 }
 
-/* 2. 54 格三维魔方表面网格与严格共棱跨面直线拓扑引擎 */
+/* 2. 54 格三维魔方表面网格与直线/斜线拓扑引擎（完整保留原版判胜规则） */
 const CubeTicTacToeEngine = (() => {
     const TILES = [];
     const KEY_TO_IDX = new Map();
@@ -416,7 +409,7 @@ const CubeTicTacToeEngine = (() => {
         return KEY_TO_IDX.get(`${p[0]},${p[1]},${p[2]}|${n[0]},${n[1]},${n[2]}`);
     }
 
-    // 单面 3 连线（含横、竖、单面内对角线，用于反向三连 & 九宫占面）
+    // 单面 3 连线（用于反向三连 & 九宫占面）
     const FACE_LINES = FACES.map((_, fIdx) => {
         const faceTiles = TILES.filter(t => t.faceIdx === fIdx);
         const lines = [];
@@ -447,11 +440,11 @@ const CubeTicTacToeEngine = (() => {
         return lines;
     });
 
-    // 跨面 5 连线：严格追踪相邻两格共享完整棱边的 108 条跨面直线（含跨2面3+2/2+3及跨3面1+3+1绕到背面）
+    // 跨面 5 连线（直线 + 45°斜线，完整保留原始引擎规则）
     const CROSS5_LINES = [];
     const CROSS5_SET = new Set();
 
-    function traceFiveStraightTiles(startTile, v0) {
+    function traceFiveTiles(startTile, v0) {
         const path = [startTile.idx];
         let p = startTile.p.slice();
         let n = startTile.n.slice();
@@ -510,9 +503,9 @@ const CubeTicTacToeEngine = (() => {
         for (let dx = -1; dx <= 1; dx++) {
             for (let dy = -1; dy <= 1; dy++) {
                 for (let dz = -1; dz <= 1; dz++) {
-                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) !== 1) continue;
+                    if (dx === 0 && dy === 0 && dz === 0) continue;
                     if (dx * tile.n[0] + dy * tile.n[1] + dz * tile.n[2] !== 0) continue;
-                    traceFiveStraightTiles(tile, [dx, dy, dz]);
+                    traceFiveTiles(tile, [dx, dy, dz]);
                 }
             }
         }
@@ -557,7 +550,7 @@ class IndependentZoneController {
         this.targetTheta = this.theta;
         this.targetPhi = this.phi;
 
-        this.seatRot = 0;
+        this.seatRot = 0; // 0, 90, 180, 270
         this.pointers = new Map();
         this.prevPinchDist = 0;
 
@@ -663,26 +656,25 @@ class IndependentZoneController {
     }
 }
 
-/* 4. 3D 魔方井字棋双区对弈主控 */
+/* 4. 3D 魔方井字棋双区对弈主控（原版规则 + 逐面轮换固定面） */
 class DualZoneCubeGame {
     constructor() {
         this.sound = new TileAudio();
-        this.board = new Array(54).fill(0);
-        this.currentPlayer = 1;
+        this.board = new Array(54).fill(0); // 0空, 1=X, 2=O
+        this.currentPlayer = 1; // 1=X先手, 2=O后手
         this.rule = 'cross5';
         this.vsAI = false;
         this.humanPlayer = 1;
-        this.aiDifficulty = 'normal';
         this.history = [];
         this.gameOver = false;
         this.aiTimer = null;
         this.toastTimer = null;
 
-        // 逐面轮换核心状态
-        this.faceLockMode = true;
-        this.lockedFace = null;
-        this.faceStarter = 1;
-        this.completedFacesCount = 0;
+        // 逐面轮换（固定面）状态
+        this.faceLockMode = true;    // true = 每面下满9格后轮换开新面, false = 全魔方自由落子
+        this.lockedFace = null;      // 当前锁定的面 0..5；null 表示当前可任选新面
+        this.faceStarter = 1;        // 当前面（或下一面）的先手方: 1=X, 2=O
+        this.completedFacesCount = 0;// 已下满 9 格的面数
         this.faceOwners = new Array(6).fill(0);
 
         // 双区模式状态
@@ -711,8 +703,6 @@ class DualZoneCubeGame {
         this.tileMeshes = [];
         this.markMeshes = new Array(54).fill(null);
         this.lastBadge = null;
-        this.winHighlightGroup = new THREE.Group();
-        this.cubeGroup.add(this.winHighlightGroup);
         this.lockedFaceFrame = null;
         this.pulseTimer = null;
 
@@ -752,7 +742,7 @@ class DualZoneCubeGame {
         });
         this.matTileHighlight = new THREE.MeshStandardMaterial({
             color: 0xfacc15, roughness: 0.25, metalness: 0.2,
-            emissive: 0xeab308, emissiveIntensity: 0.75
+            emissive: 0xeab308, emissiveIntensity: 0.65
         });
         this.matTileCapturedX = new THREE.MeshStandardMaterial({
             color: 0x2b0818, roughness: 0.35, emissive: 0xff2a85, emissiveIntensity: 0.28
@@ -777,11 +767,12 @@ class DualZoneCubeGame {
         this.cubeGroup.add(new THREE.Mesh(coreGeo, coreMat));
 
         const cageGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(3.04, 3.04, 3.04));
-        const cageMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.38 });
+        const cageMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.42 });
         this.cubeGroup.add(new THREE.LineSegments(cageGeo, cageMat));
 
+        // 锁定面外框提示线
         const lockFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.96, 2.96, 0.02));
-        this.lockedFaceFrameMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.65 });
+        this.lockedFaceFrameMat = new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.7 });
         this.lockedFaceFrame = new THREE.LineSegments(lockFrameGeo, this.lockedFaceFrameMat);
         this.lockedFaceFrame.visible = false;
         this.cubeGroup.add(this.lockedFaceFrame);
@@ -864,12 +855,6 @@ class DualZoneCubeGame {
         this.lastBadge = frame;
     }
 
-    clearWinHighlights() {
-        while (this.winHighlightGroup.children.length > 0) {
-            this.winHighlightGroup.remove(this.winHighlightGroup.children[0]);
-        }
-    }
-
     pulseLockedFrame() {
         if (!this.lockedFaceFrame || !this.lockedFaceFrame.visible) return;
         this.lockedFaceFrameMat.color.setHex(0xfacc15);
@@ -878,7 +863,7 @@ class DualZoneCubeGame {
         this.pulseTimer = setTimeout(() => {
             if (this.lockedFaceFrameMat) {
                 this.lockedFaceFrameMat.color.setHex(0x00f3ff);
-                this.lockedFaceFrameMat.opacity = 0.65;
+                this.lockedFaceFrameMat.opacity = 0.7;
             }
         }, 420);
     }
@@ -907,7 +892,7 @@ class DualZoneCubeGame {
         }
     }
 
-    showToast(msg, ms = 2100) {
+    showToast(msg, ms = 1900) {
         const el = document.getElementById('toast');
         el.textContent = msg;
         el.classList.add('show');
@@ -1017,9 +1002,7 @@ class DualZoneCubeGame {
         this.updateLastMoveRing(tile);
         this.sound.play(this.currentPlayer === 2);
 
-        if (this.evaluateBoardState()) {
-            return;
-        }
+        if (this.evaluateBoardState()) return;
 
         if (!this.faceLockMode) {
             this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
@@ -1028,7 +1011,7 @@ class DualZoneCubeGame {
 
             if (this.vsAI && this.currentPlayer !== this.humanPlayer && !this.gameOver) {
                 clearTimeout(this.aiTimer);
-                this.aiTimer = setTimeout(() => this.performAIMove(), 280);
+                this.aiTimer = setTimeout(() => this.performAIMove(), 260);
             }
             return;
         }
@@ -1040,9 +1023,9 @@ class DualZoneCubeGame {
             if (justOpenedNewFace) {
                 const actorName = this.getShortPlayerName(this.currentPlayer);
                 if (openedByAI) {
-                    this.showToast(`🤖 AI 自动选定【${faceName}】并落子（1/9），请在该面继续对弈`, 2400);
+                    this.showToast(`🤖 AI 已选定【${faceName}】并落子（1/9），请在该面继续对弈`, 2200);
                 } else {
-                    this.showToast(`${actorName} 已开启【${faceName}】（1/9），本面下满 9 格后轮换`, 2100);
+                    this.showToast(`${actorName} 已锁定【${faceName}】（1/9），本面下满 9 格后轮换`, 2000);
                 }
             }
 
@@ -1052,7 +1035,7 @@ class DualZoneCubeGame {
 
             if (this.vsAI && this.currentPlayer !== this.humanPlayer && !this.gameOver) {
                 clearTimeout(this.aiTimer);
-                this.aiTimer = setTimeout(() => this.performAIMove(), 280);
+                this.aiTimer = setTimeout(() => this.performAIMove(), 260);
             }
         } else {
             this.completedFacesCount++;
@@ -1065,11 +1048,11 @@ class DualZoneCubeGame {
 
             const nextOpenerName = this.getShortPlayerName(this.faceStarter);
             if (this.vsAI && this.faceStarter !== this.humanPlayer) {
-                this.showToast(`✅【${faceName}】9格已落定！轮到 AI 自动选下一个面…`, 2200);
+                this.showToast(`✅【${faceName}】9格已满！轮到 AI 自动选下一个面…`, 2000);
                 clearTimeout(this.aiTimer);
-                this.aiTimer = setTimeout(() => this.performAIOpenNewFace(), 420);
+                this.aiTimer = setTimeout(() => this.performAIOpenNewFace(), 380);
             } else {
-                this.showToast(`✅【${faceName}】9格已落定！轮到 ${nextOpenerName} 直接下另一个面`, 2400);
+                this.showToast(`✅【${faceName}】9格已满！轮到 ${nextOpenerName} 直接下另一个面`, 2200);
             }
         }
     }
@@ -1096,8 +1079,7 @@ class DualZoneCubeGame {
                 this.lockedFace = null;
                 this.refreshBoardVisuals();
                 this.highlightTiles(winLine);
-                const pathDesc = winLine.map(idx => CubeTicTacToeEngine.TILES[idx].label).join(' → ');
-                this.finishGame(`${pName}获胜！`, `已连成跨面五连直线：${pathDesc}`);
+                this.finishGame(`${pName}获胜！`, '直线或斜线已成功连成 5 格');
                 return true;
             }
         } else if (this.rule === 'misere3') {
@@ -1133,18 +1115,8 @@ class DualZoneCubeGame {
     }
 
     highlightTiles(indices) {
-        this.clearWinHighlights();
-        const frameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.90, 0.90, 0.03));
-        const frameMat = new THREE.LineBasicMaterial({ color: 0xfef08a });
-
         indices.forEach(idx => {
             this.tileMeshes[idx].material = this.matTileHighlight;
-            const tile = CubeTicTacToeEngine.TILES[idx];
-            const normal = new THREE.Vector3(...tile.n);
-            const ring = new THREE.LineSegments(frameGeo, frameMat);
-            ring.position.copy(new THREE.Vector3(...tile.p)).addScaledVector(normal, 0.56);
-            ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-            this.winHighlightGroup.add(ring);
         });
     }
 
@@ -1157,7 +1129,7 @@ class DualZoneCubeGame {
         this.updateUI();
     }
 
-    /* AI 搜索与自动选新面落子逻辑 */
+    /* AI 搜索逻辑（与原版一致，兼容锁定面约束） */
     evaluateCross5Board(board, aiP, huP) {
         let score = 0, aiOpen3 = 0, huOpen3 = 0;
         const lines = CubeTicTacToeEngine.CROSS5_LINES;
@@ -1265,8 +1237,6 @@ class DualZoneCubeGame {
         }
         if (validFaces.length === 0) return;
 
-        const isAggressive = this.aiDifficulty === 'aggressive';
-
         if (this.history.length === 0) {
             const fIdx = validFaces[Math.floor(Math.random() * validFaces.length)];
             this.placeMark(fIdx * 9 + 4, true);
@@ -1292,20 +1262,14 @@ class DualZoneCubeGame {
                     }
                     this.board[idx] = 0;
                 }
-
-                const cands = this.getCross5Candidates(this.board, aiP, huP, isAggressive ? 5 : 3, fIdx);
+                const cands = this.getCross5Candidates(this.board, aiP, huP, 4, fIdx);
                 for (const idx of cands) {
                     this.board[idx] = aiP;
-                    let val = isAggressive
-                        ? this.alphaBetaCross5(this.board, 1, -Infinity, Infinity, false, aiP, huP, fIdx)
-                        : this.evaluateCross5Board(this.board, aiP, huP);
-                    if (idx % 9 === 4) val += 180;
-                    val += Math.random() * (isAggressive ? 45 : 650);
+                    let val = this.evaluateCross5Board(this.board, aiP, huP);
+                    if (idx % 9 === 4) val += 160;
+                    val += Math.random() * 120;
                     this.board[idx] = 0;
-                    if (val > bestScore) {
-                        bestScore = val;
-                        bestTile = idx;
-                    }
+                    if (val > bestScore) { bestScore = val; bestTile = idx; }
                 }
             } else if (this.rule === 'misere3') {
                 for (const idx of faceEmpty) {
@@ -1313,24 +1277,16 @@ class DualZoneCubeGame {
                     const bad = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[fIdx], this.board, aiP);
                     this.board[idx] = 0;
                     if (bad) continue;
-                    let val = (idx % 9 === 4) ? -50 : 120;
-                    val += faceEmpty.length * 15 + Math.random() * (isAggressive ? 20 : 180);
-                    if (val > bestScore) {
-                        bestScore = val;
-                        bestTile = idx;
-                    }
+                    const val = (idx % 9 === 4 ? -40 : 100) + Math.random() * 60;
+                    if (val > bestScore) { bestScore = val; bestTile = idx; }
                 }
             } else if (this.rule === 'face3') {
                 const alreadyOwned = this.faceOwners[fIdx] !== 0;
                 for (const idx of faceEmpty) {
                     let val = alreadyOwned ? -1000 : 500;
-                    if (idx % 9 === 4) val += 300;
-                    else if ([0, 2, 6, 8].includes(idx % 9)) val += 120;
-                    val += Math.random() * (isAggressive ? 25 : 220);
-                    if (val > bestScore) {
-                        bestScore = val;
-                        bestTile = idx;
-                    }
+                    if (idx % 9 === 4) val += 260;
+                    val += Math.random() * 80;
+                    if (val > bestScore) { bestScore = val; bestTile = idx; }
                 }
             }
         }
@@ -1357,9 +1313,7 @@ class DualZoneCubeGame {
         }
         if (empty.length === 0) return;
 
-        const isAggressive = this.aiDifficulty === 'aggressive';
         let chosen = empty[0];
-
         if (this.rule === 'cross5') {
             if (this.history.length === 0) {
                 const centers = empty.filter(i => i % 9 === 4);
@@ -1373,23 +1327,19 @@ class DualZoneCubeGame {
                 this.board[idx] = 0;
                 if (win) { this.placeMark(idx); return; }
             }
-            if (isAggressive || Math.random() < 0.8) {
-                for (const idx of empty) {
-                    this.board[idx] = huP;
-                    const threat = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, huP);
-                    this.board[idx] = 0;
-                    if (threat) { this.placeMark(idx); return; }
-                }
+            for (const idx of empty) {
+                this.board[idx] = huP;
+                const threat = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.CROSS5_LINES, this.board, huP);
+                this.board[idx] = 0;
+                if (threat) { this.placeMark(idx); return; }
             }
-            const candidates = this.getCross5Candidates(this.board, aiP, huP, isAggressive ? 14 : 7, allowedFace);
+            const candidates = this.getCross5Candidates(this.board, aiP, huP, 14, allowedFace);
             let bestVal = -Infinity;
             chosen = candidates[0];
-            const searchDepth = isAggressive ? 2 : 1;
             for (let i = 0; i < candidates.length; i++) {
                 const idx = candidates[i];
                 this.board[idx] = aiP;
-                let val = this.alphaBetaCross5(this.board, searchDepth, -Infinity, Infinity, false, aiP, huP, allowedFace);
-                if (!isAggressive) val += (Math.random() - 0.5) * 450;
+                const val = this.alphaBetaCross5(this.board, 2, -Infinity, Infinity, false, aiP, huP, allowedFace);
                 this.board[idx] = 0;
                 if (val > bestVal) { bestVal = val; chosen = idx; }
             }
@@ -1402,32 +1352,29 @@ class DualZoneCubeGame {
                 return !bad;
             });
             if (safeMoves.length > 0) {
-                if (!isAggressive) {
-                    chosen = safeMoves[Math.floor(Math.random() * safeMoves.length)];
-                } else {
-                    let minPlayerSafe = 999;
-                    for (const idx of safeMoves) {
-                        this.board[idx] = aiP;
-                        let playerSafe = 0;
-                        for (const pIdx of empty) {
-                            if (pIdx === idx) continue;
-                            this.board[pIdx] = huP;
-                            const fIdx = CubeTicTacToeEngine.TILES[pIdx].faceIdx;
-                            const pBad = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[fIdx], this.board, huP);
-                            this.board[pIdx] = 0;
-                            if (!pBad) playerSafe++;
-                        }
-                        this.board[idx] = 0;
-                        if (playerSafe < minPlayerSafe) { minPlayerSafe = playerSafe; chosen = idx; }
+                let minPlayerSafe = 999;
+                for (const idx of safeMoves) {
+                    this.board[idx] = aiP;
+                    let playerSafe = 0;
+                    for (const pIdx of empty) {
+                        if (pIdx === idx) continue;
+                        this.board[pIdx] = huP;
+                        const fIdx = CubeTicTacToeEngine.TILES[pIdx].faceIdx;
+                        const pBad = CubeTicTacToeEngine.findLineOfPlayer(CubeTicTacToeEngine.FACE_LINES[fIdx], this.board, huP);
+                        this.board[pIdx] = 0;
+                        if (!pBad) playerSafe++;
                     }
+                    this.board[idx] = 0;
+                    if (playerSafe < minPlayerSafe) { minPlayerSafe = playerSafe; chosen = idx; }
                 }
             }
         } else if (this.rule === 'face3') {
-            let bestScore = -Infinity;
+            const owners = this.faceOwners;
+            let bestScore = -1;
             for (const idx of empty) {
                 const fIdx = CubeTicTacToeEngine.TILES[idx].faceIdx;
-                let score = this.faceOwners[fIdx] === 0 ? 10 : 1;
-                if (this.faceOwners[fIdx] === 0) {
+                let score = owners[fIdx] === 0 ? 1 : 0;
+                if (owners[fIdx] === 0) {
                     for (const line of CubeTicTacToeEngine.FACE_LINES[fIdx]) {
                         if (!line.includes(idx)) continue;
                         let cAI = 0, cHU = 0;
@@ -1435,20 +1382,18 @@ class DualZoneCubeGame {
                             if (this.board[cell] === aiP) cAI++;
                             else if (this.board[cell] === huP) cHU++;
                         }
-                        if (cAI === 2) score += 220;
-                        if (cHU === 2) score += isAggressive ? 150 : 90;
-                        if (cAI === 1 && cHU === 0) score += 22;
+                        if (cAI === 2) score += 100;
+                        if (cHU === 2) score += 85;
+                        if (cAI === 1 && cHU === 0) score += 12;
                     }
                 }
-                if (idx % 9 === 4) score += 15;
-                score += Math.random() * (isAggressive ? 8 : 55);
                 if (score > bestScore) { bestScore = score; chosen = idx; }
             }
         }
         this.placeMark(chosen);
     }
 
-    /* 模式与难度开关 */
+    /* 固定面（逐面轮换）开关 */
     toggleFaceLockMode() {
         this.faceLockMode = !this.faceLockMode;
         const btn = document.getElementById('btn-facelock');
@@ -1458,15 +1403,6 @@ class DualZoneCubeGame {
         this.showToast(this.faceLockMode
             ? '已开启逐面轮换：一面下满 9 格后，轮换另一方开下一个面'
             : '已切换为全魔方自由落子模式');
-    }
-
-    toggleAIDifficulty() {
-        this.aiDifficulty = this.aiDifficulty === 'normal' ? 'aggressive' : 'normal';
-        const btn = document.getElementById('btn-diff');
-        const isAgg = this.aiDifficulty === 'aggressive';
-        btn.textContent = isAgg ? '🔥 难度: 激进' : '🧠 难度: 普通';
-        btn.classList.toggle('warn-btn', isAgg);
-        this.showToast(isAgg ? 'AI 已切换为【激进】模式' : 'AI 已切换为【普通】模式');
     }
 
     /* 双区、换位、座向控制 */
@@ -1529,11 +1465,9 @@ class DualZoneCubeGame {
         this.vsAI = !this.vsAI;
         const btn = document.getElementById('btn-ai');
         const firstBtn = document.getElementById('btn-first');
-        const diffBtn = document.getElementById('btn-diff');
         btn.textContent = this.vsAI ? '🤖 人机对决' : '👥 双人对战';
         btn.classList.toggle('active-btn', this.vsAI);
         firstBtn.style.display = this.vsAI ? 'inline-block' : 'none';
-        diffBtn.style.display = this.vsAI ? 'inline-block' : 'none';
 
         if (this.vsAI && this.splitMode) this.toggleSplitMode();
         else if (!this.vsAI && !this.splitMode) this.toggleSplitMode();
@@ -1555,7 +1489,6 @@ class DualZoneCubeGame {
         clearTimeout(this.aiTimer);
         if (this.history.length === 0) return;
         this.hideModal();
-        this.clearWinHighlights();
         this.gameOver = false;
 
         const popOneMove = () => {
@@ -1597,8 +1530,8 @@ class DualZoneCubeGame {
         }
         this.completedFacesCount = done;
         this.recomputeFaceOwners();
-
         this.refreshBoardVisuals();
+
         const prevTile = this.history.length > 0
             ? CubeTicTacToeEngine.TILES[this.history[this.history.length - 1].tileIdx]
             : null;
@@ -1609,7 +1542,6 @@ class DualZoneCubeGame {
     reset() {
         clearTimeout(this.aiTimer);
         this.hideModal();
-        this.clearWinHighlights();
         this.board.fill(0);
         this.history = [];
         this.gameOver = false;
@@ -1624,16 +1556,14 @@ class DualZoneCubeGame {
                 this.cubeGroup.remove(this.markMeshes[i]);
                 this.markMeshes[i] = null;
             }
+            this.tileMeshes[i].material = this.matTileDefault;
         }
         this.updateLastMoveRing(null);
         this.refreshBoardVisuals();
         this.updateUI();
 
         if (this.vsAI && this.humanPlayer === 2) {
-            this.aiTimer = setTimeout(() => {
-                if (this.faceLockMode) this.performAIOpenNewFace();
-                else this.performAIMove();
-            }, 340);
+            this.aiTimer = setTimeout(() => this.performAIMove(), 300);
         }
     }
 
@@ -1682,7 +1612,7 @@ class DualZoneCubeGame {
                 }
             }
             if (this.rule === 'face3') {
-                parts.push(`已占 ${this.faceOwners.filter(o => o === p).length}/3 面`);
+                parts.push(`已占 ${this.faceOwners.filter(o => o === p).length} / 3 面`);
             }
             return parts.join(' · ');
         };
@@ -1735,17 +1665,16 @@ class DualZoneCubeGame {
     buildDiagnosticReport() {
         const lines = [];
         const modeDesc = this.faceLockMode ? '逐面轮换(每面下满9格换面)' : '自由落子';
-        const diffDesc = this.vsAI ? ` | AI难度: ${this.aiDifficulty === 'aggressive' ? '激进' : '普通'}` : '';
         const starterDesc = this.faceLockMode ? (this.faceStarter === 1 ? 'X方' : 'O方') : '无(自由模式)';
         const curLockDesc = (this.faceLockMode && this.lockedFace !== null)
             ? `${CubeTicTacToeEngine.FACES[this.lockedFace].name}(已落${9 - this.getFaceEmptyCount(this.lockedFace)}/9子)`
             : (this.faceLockMode ? '待开启新面' : '无');
 
-        lines.push(`=== 3D魔方井字棋 位置、逐面轮换与连线诊断日志 ===`);
-        lines.push(`规则: ${this.rule} | 模式: ${modeDesc}${diffDesc} | 双区: ${this.splitMode} | 总步数: ${this.history.length} | 结束: ${this.gameOver}`);
-        lines.push(`当前轮换先手方: ${starterDesc} | 当前锁定面: ${curLockDesc} | 已满面数: ${this.completedFacesCount}/6 | 跨面直线总数: ${CubeTicTacToeEngine.CROSS5_LINES.length}`);
+        lines.push(`=== 3D魔方井字棋 位置与连线诊断日志 ===`);
+        lines.push(`当前规则: ${this.rule} | 模式: ${modeDesc} | 双区模式: ${this.splitMode} | 总步数: ${this.history.length} | 游戏结束: ${this.gameOver} | 判胜路径总数: ${CubeTicTacToeEngine.CROSS5_LINES.length}`);
+        lines.push(`当前轮换先手方: ${starterDesc} | 当前锁定面: ${curLockDesc} | 已满面数: ${this.completedFacesCount}/6`);
         lines.push('');
-        lines.push('【1. 落子顺序、锁定面与轮换先手方记录】');
+        lines.push('【1. 落子顺序记录】');
         if (this.history.length === 0) {
             lines.push('(暂无落子)');
         } else {
@@ -1754,11 +1683,8 @@ class DualZoneCubeGame {
                 const mark = h.player === 1 ? 'X' : 'O';
                 const lockStr = (h.faceLockMode && h.lockedFace !== null)
                     ? `${CubeTicTacToeEngine.FACES[h.lockedFace].name}(本面第${h.faceMoveNum}/9手)`
-                    : '自由落子(不锁面)';
-                const openerStr = h.faceLockMode
-                    ? (h.faceStarter === 1 ? 'X方' : 'O方')
-                    : '无';
-                lines.push(`第${step + 1}手 [${mark}] -> ${t.label} | 锁定面: ${lockStr} | 本面先手: ${openerStr} | idx=${t.idx} p=(${t.p.join(',')})`);
+                    : '自由落子';
+                lines.push(`第${step + 1}手 [${mark}] -> ${t.label} | 锁定面: ${lockStr} | idx=${t.idx} | p=(${t.p.join(',')}) n=(${t.n.join(',')})`);
             });
         }
         lines.push('');
@@ -1770,7 +1696,7 @@ class DualZoneCubeGame {
         const oTiles = CubeTicTacToeEngine.TILES.filter(t => this.board[t.idx] === 2);
         lines.push(oTiles.length ? oTiles.map(t => `${t.label}[idx=${t.idx}, p=(${t.p.join(',')})]`).join(' ; ') : '(无)');
         lines.push('');
-        lines.push('【4. 跨面五连检测结果（命中 >=3 颗同色的直线）】');
+        lines.push('【4. 跨面五连检测结果（命中 >=3 颗同色的路线）】');
         let foundAny = false;
         for (const p of [1, 2]) {
             const mark = p === 1 ? 'X' : 'O';
